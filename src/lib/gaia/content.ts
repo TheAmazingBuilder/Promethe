@@ -12,6 +12,14 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getCandlestickPattern, isCandlestickPatternId } from "./patterns/catalog";
 import { getGaiaConcept, isGaiaConceptId } from "./concepts/catalog";
+import {
+  gaiaSchemaSchema,
+  parseStoredGaiaSchema,
+  searchTextOfSchema,
+  type GaiaSchema,
+} from "./schema";
+
+export type { GaiaSchema } from "./schema";
 
 export const GAIA_BLOCK_TYPES = [
   "paragraph",
@@ -30,6 +38,7 @@ export const GAIA_BLOCK_TYPES = [
   "ref",
   "pattern",
   "concept",
+  "schema",
 ] as const;
 
 export type GaiaBlockType = (typeof GAIA_BLOCK_TYPES)[number];
@@ -84,7 +93,8 @@ export const gaiaBlockInputSchema = z.object({
   ref: gaiaBlockRefInputSchema.optional(),
   patternId: z.string().refine(isCandlestickPatternId, "Unknown candlestick pattern").optional(),
   conceptId: z.string().refine(isGaiaConceptId, "Unknown ICT / SMC concept").optional(),
-}).superRefine((block, context) => { if (block.type === "pattern" && !block.patternId) context.addIssue({ code: z.ZodIssueCode.custom, path: ["patternId"], message: "Pattern id is required" }); if (block.type === "concept" && !block.conceptId) context.addIssue({ code: z.ZodIssueCode.custom, path: ["conceptId"], message: "Concept id is required" }); });
+  schema: gaiaSchemaSchema.optional(),
+}).superRefine((block, context) => { if (block.type === "pattern" && !block.patternId) context.addIssue({ code: z.ZodIssueCode.custom, path: ["patternId"], message: "Pattern id is required" }); if (block.type === "concept" && !block.conceptId) context.addIssue({ code: z.ZodIssueCode.custom, path: ["conceptId"], message: "Concept id is required" }); if (block.type === "schema" && !block.schema) context.addIssue({ code: z.ZodIssueCode.custom, path: ["schema"], message: "Schema is required" }); if (block.type === "schema" && block.schema?.background.kind === "image" && (typeof block.src !== "string" || block.src === "" || !isSafeImageSrc(block.src))) context.addIssue({ code: z.ZodIssueCode.custom, path: ["src"], message: "Schema background image is required" }); });
 
 export const gaiaBlocksInputSchema = z
   .array(gaiaBlockInputSchema)
@@ -113,6 +123,7 @@ export type GaiaBlock = {
   ref?: GaiaBlockRef;
   patternId?: string;
   conceptId?: string;
+  schema?: GaiaSchema;
 };
 
 /** Nouvel id de bloc : `nb-` + 24 caractères hex. */
@@ -137,7 +148,13 @@ export function normalizeBlocks(input: GaiaBlockInput[]): GaiaBlock[] {
     // A pattern or concept block carries no image: its illustration is
     // derived from the stable id in-app. Drop any src/alt/caption so no
     // arbitrary URL can ride along with a pattern or a concept.
-    if (block.type !== "pattern" && block.type !== "concept") {
+    // A schema block keeps src only as its background image (same safe
+    // source rule as image blocks); a blank background carries no src.
+    if (block.type === "schema") {
+      if (block.schema !== undefined) out.schema = block.schema;
+      if (block.schema?.background.kind === "image" && block.src !== undefined) out.src = block.src;
+      if (block.caption !== undefined) out.caption = block.caption;
+    } else if (block.type !== "pattern" && block.type !== "concept") {
       if (block.src !== undefined) out.src = block.src;
       if (block.alt !== undefined) out.alt = block.alt;
       if (block.caption !== undefined) out.caption = block.caption;
@@ -195,9 +212,20 @@ export function parseStoredBlocks(value: unknown): GaiaBlock[] {
     }
     if (raw.type === "pattern") { if (typeof raw.patternId !== "string" || !isCandlestickPatternId(raw.patternId)) continue; block.patternId = raw.patternId; }
     if (raw.type === "concept") { if (typeof raw.conceptId !== "string" || !isGaiaConceptId(raw.conceptId)) continue; block.conceptId = raw.conceptId; }
+    if (raw.type === "schema") {
+      const schema = parseStoredGaiaSchema(raw.schema);
+      if (!schema) continue;
+      // An image background without a safe stored source is corrupted.
+      if (schema.background.kind === "image" && (typeof raw.src !== "string" || !isSafeImageSrc(raw.src))) continue;
+      block.schema = schema;
+    }
     // A pattern or concept block carries no image: drop any stored
     // src/alt/caption so a persisted block can never smuggle in a URL.
-    if (raw.type !== "pattern" && raw.type !== "concept") {
+    // A schema block keeps src only as its background image.
+    if (raw.type === "schema") {
+      if (block.schema?.background.kind === "image" && typeof raw.src === "string") block.src = raw.src;
+      if (typeof raw.caption === "string") block.caption = raw.caption;
+    } else if (raw.type !== "pattern" && raw.type !== "concept") {
       if (typeof raw.src === "string") block.src = raw.src;
       if (typeof raw.alt === "string") block.alt = raw.alt;
       if (typeof raw.caption === "string") block.caption = raw.caption;
@@ -286,6 +314,7 @@ export function textOfBlocks(blocks: GaiaBlock[]): string {
       for (const row of block.rows) parts.push(row.join(" | "));
     }
     if (block.type === "image" && block.caption) parts.push(block.caption);
+    if (block.type === "schema" && block.caption) parts.push(block.caption);
   }
   return parts.join("\n");
 }
@@ -323,6 +352,9 @@ export function searchTextOfBlocks(blocks: GaiaBlock[]): string {
         concept.confirmation,
         concept.caveats,
       );
+    }
+    if (block.type === "schema" && block.schema) {
+      parts.push(searchTextOfSchema(block.schema, block.caption));
     }
   }
   return parts.filter(Boolean).join("\n");

@@ -13,6 +13,8 @@ import { getCandlestickPattern } from "@/lib/gaia/patterns/catalog";
 import { getGaiaConcept } from "@/lib/gaia/concepts/catalog";
 import { PatternGlyph } from "./gaia-pattern-diagram";
 import { ConceptGlyph } from "./gaia-concept-diagram";
+import { SchemaGlyph } from "./gaia-schema-diagram";
+import { GaiaSchemaEditor } from "./gaia-schema-editor";
 import {
   AlertTriangle,
   ArrowUp,
@@ -130,6 +132,7 @@ export function slashItemsFor(t: GaiaT): GaiaSlashItem[] {
     { cmd: "table", group: "Advanced", type: "table", label: bt("table"), desc: desc("table") },
     { cmd: "divider", group: "Advanced", type: "divider", label: bt("divider"), desc: desc("divider") },
     { cmd: "image", group: "Advanced", type: "image", label: bt("image"), desc: desc("image") },
+    { cmd: "schema", group: "Trading", type: "schema", label: bt("schema"), desc: desc("schema") },
     { cmd: "trade", group: "Trading", type: "ref", refKind: "TRADE", label: t("gaia.refKinds.trade"), desc: desc("trade") },
     { cmd: "strategy", group: "Trading", type: "ref", refKind: "STRATEGY", label: t("gaia.refKinds.strategy"), desc: desc("strategy") },
     { cmd: "setup", group: "Trading", type: "ref", refKind: "SETUP", label: t("gaia.refKinds.setup"), desc: desc("setup") },
@@ -576,6 +579,58 @@ function ImageBlock({
   );
 }
 
+// ── Schema ───────────────────────────────────────────────────────────────────
+
+function SchemaBlock({
+  block,
+  ops,
+  t,
+}: {
+  block: GaiaBlock;
+  ops: GaiaBlockOps;
+  t: GaiaT;
+}) {
+  const [editorOpen, setEditorOpen] = React.useState(false);
+  if (!block.schema) {
+    return <p className="text-sm text-destructive">{t("gaia.blocks.schemaUnavailable")}</p>;
+  }
+  return (
+    <figure data-testid="gaia-schema-block" className="my-2 w-full min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+      <div className="max-h-96 overflow-hidden" role="img" aria-label={block.caption ?? t("gaia.blocks.schemaAlt")}>
+        <SchemaGlyph schema={block.schema} src={block.src} title={block.caption ?? t("gaia.blocks.schemaAlt")} />
+      </div>
+      <figcaption className="flex items-center gap-2 border-t px-2 py-1.5">
+        <Input
+          defaultValue={block.caption ?? ""}
+          onChange={(e) => ops.updateBlock(block.id, { caption: e.target.value })}
+          placeholder={t("gaia.blocks.captionPlaceholder")}
+          aria-label={t("gaia.blocks.captionLabel")}
+          className="h-7 border-transparent bg-transparent text-xs"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 shrink-0"
+          data-testid="gaia-schema-edit"
+          onClick={() => setEditorOpen(true)}
+        >
+          {t("gaia.blocks.editSchema")}
+        </Button>
+      </figcaption>
+      <GaiaSchemaEditor
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        initialSchema={block.schema}
+        initialSrc={block.src}
+        initialCaption={block.caption}
+        onSave={(schema, src, caption) => ops.updateBlock(block.id, { schema, src, caption })}
+        t={t}
+      />
+    </figure>
+  );
+}
+
 // ── Table ────────────────────────────────────────────────────────────────────
 
 function TableBlock({
@@ -855,6 +910,9 @@ export function GaiaBlockRow({
       break;
     case "image":
       body = <ImageBlock block={block} ops={ops} t={t} />;
+      break;
+    case "schema":
+      body = <SchemaBlock block={block} ops={ops} t={t} />;
       break;
     case "ref":
       body = <RefBlock block={block} ops={ops} t={t} />;

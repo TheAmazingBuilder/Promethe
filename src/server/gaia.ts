@@ -181,6 +181,14 @@ function assertSafeImageSources(blocks: GaiaBlock[]): void {
     if (block.type === "image" && !isSafeImageSrc(block.src)) {
       throw validationError("Image source not allowed.");
     }
+    // A schema background image follows the exact same rule as image blocks.
+    if (
+      block.type === "schema" &&
+      block.schema?.background.kind === "image" &&
+      !isSafeImageSrc(block.src)
+    ) {
+      throw validationError("Image source not allowed.");
+    }
   }
 }
 
