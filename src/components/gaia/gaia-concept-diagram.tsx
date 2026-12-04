@@ -73,6 +73,16 @@ const DIAGRAMS: Record<string, React.ReactNode> = {
       <Label x={104} y={30}>HH</Label><Label x={130} y={66}>HL</Label><Label x={166} y={16}>HH</Label>
     </>
   ),
+  "support-resistance": (
+    <>
+      <Zone x={16} y={20} width={168} height={13} color={BEAR} />
+      <Zone x={16} y={77} width={168} height={13} color={BULL} />
+      <Path d="M16 54 L44 30 L72 80 L104 30 L134 80 L164 30 L186 50" />
+      <Dot x={44} y={30} /><Dot x={72} y={80} /><Dot x={104} y={30} /><Dot x={134} y={80} /><Dot x={164} y={30} />
+      <Label x={100} y={14}>Resistance</Label>
+      <Label x={100} y={104}>Support</Label>
+    </>
+  ),
   bos: (
     <>
       <HLine x1={10} x2={190} y={36} />
@@ -118,6 +128,20 @@ const DIAGRAMS: Record<string, React.ReactNode> = {
       <Label x={182} y={100} anchor="end">EQL</Label>
       <Path d="M14 66 L46 30 L74 58 L104 30 L132 62 L160 86 L186 58" />
       <Dot x={46} y={30} /><Dot x={104} y={30} /><Dot x={160} y={86} />
+    </>
+  ),
+  "breakout-vs-liquidity-grab": (
+    <>
+      <HLine x1={10} x2={190} y={42} />
+      <Label x={14} y={36} anchor="start">Level</Label>
+      <Candle x={34} high={54} open={68} close={58} low={76} bullish />
+      <Candle x={60} high={16} open={56} close={64} low={72} bullish={false} />
+      <Candle x={86} high={56} open={66} close={80} low={88} bullish={false} />
+      <Candle x={122} high={40} open={66} close={48} low={72} bullish />
+      <Candle x={148} high={22} open={46} close={28} low={52} bullish />
+      <Candle x={174} high={14} open={26} close={18} low={30} bullish />
+      <Label x={60} y={102}>Grab</Label>
+      <Label x={152} y={102}>Breakout</Label>
     </>
   ),
   "premium-discount": (
@@ -188,6 +212,18 @@ const DIAGRAMS: Record<string, React.ReactNode> = {
       <Candle x={180} high={58} open={64} close={76} low={84} bullish={false} />
     </>
   ),
+  "supply-demand": (
+    <>
+      <Zone x={28} y={62} width={128} height={18} color={BULL} />
+      <Label x={92} y={94}>Demand zone</Label>
+      <Candle x={42} high={60} open={68} close={74} low={80} bullish={false} />
+      <Candle x={62} high={62} open={72} close={66} low={78} bullish />
+      <Candle x={82} high={60} open={66} close={72} low={78} bullish={false} />
+      <Candle x={106} high={20} open={68} close={28} low={72} bullish />
+      <Candle x={130} high={16} open={28} close={20} low={34} bullish />
+      <Candle x={156} high={38} open={46} close={60} low={66} bullish={false} />
+    </>
+  ),
   "kill-zones": (
     <>
       <line x1={12} y1={86} x2={188} y2={86} stroke="currentColor" strokeWidth="1.2" opacity="0.6" />
@@ -198,6 +234,29 @@ const DIAGRAMS: Record<string, React.ReactNode> = {
       <Label x={122} y={46}>New York</Label>
       <Label x={172} y={56}>PM</Label>
       <Label x={100} y={102}>Kill zones (New York time)</Label>
+    </>
+  ),
+  "power-of-three": (
+    <>
+      <rect x={14} y={28} width={58} height={58} rx="3" fill={LIQ} fillOpacity="0.12" stroke={LIQ} strokeWidth="1" />
+      <rect x={80} y={28} width={50} height={58} rx="3" fill={ZONE} fillOpacity="0.12" stroke={ZONE} strokeWidth="1" />
+      <rect x={138} y={28} width={54} height={58} rx="3" fill={BULL} fillOpacity="0.12" stroke={BULL} strokeWidth="1" />
+      <Path d="M18 58 L34 50 L50 62 L68 54 L86 56 L100 80 L116 60 L136 54 L154 42 L172 30 L188 22" />
+      <Label x={43} y={40}>Accumulate</Label>
+      <Label x={105} y={40}>Manipulate</Label>
+      <Label x={165} y={40}>Distribute</Label>
+      <Label x={100} y={102}>Power of 3 (AMD)</Label>
+    </>
+  ),
+  crt: (
+    <>
+      <rect x={22} y={22} width={30} height={64} rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.6" />
+      <HLine x1={22} x2={190} y={22} />
+      <HLine x1={22} x2={190} y={86} />
+      <Path d="M64 60 L82 48 L98 66 L114 94 L130 70 L148 44 L166 30 L186 14" />
+      <Label x={130} y={16}>Candle high</Label>
+      <Label x={186} y={100} anchor="end">Candle low</Label>
+      <Label x={37} y={100}>HTF candle</Label>
     </>
   ),
 };

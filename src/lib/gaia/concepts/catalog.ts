@@ -1,5 +1,5 @@
 /**
- * Gaia's built-in ICT / SMC concept collection (base set, 12 concepts).
+ * Gaia's built-in ICT / SMC concept collection (17 concepts).
  *
  * Educational reference, not a signal engine. ICT / SMC is a discretionary
  * reading framework: each entry describes how practitioners define and
@@ -31,6 +31,17 @@ const GAIA_CONCEPTS = [
     interpretation: "Practitioners use the swing sequence to describe the current directional bias of the timeframe they are studying. A single swing proves nothing on its own: the sequence and the timeframe give it meaning.",
     confirmation: "Watch how price reacts at the most recent swing levels and whether later swings keep respecting the sequence. Compare with a higher timeframe before drawing any conclusion.",
     caveats: "Swing selection is discretionary: two readers can mark different swings on the same chart. Internal swings inside a range are often noise, and a structure read on one timeframe can conflict with another timeframe.",
+  },
+  {
+    id: "support-resistance",
+    name: "Support and Resistance",
+    aliases: ["support", "resistance", "support and resistance", "support et resistance", "key level", "niveau cle", "reaction zone"],
+    category: "structure",
+    description: "Support is a horizontal area where price has repeatedly stopped falling and turned up, and resistance is the mirror area where price repeatedly stopped rising. Practitioners draw them as zones rather than exact lines, built from prior swing highs and lows and repeated reactions. In ICT / SMC vocabulary, a resistance area is also studied as a place where buy-side liquidity may rest above it, and a support area where sell-side liquidity may rest below it.",
+    howToSpot: "Mark the clear swing highs and lows where price reacted more than once, then draw a zone covering the reaction area instead of a single line. Note how many times the zone was tested, how price left it each time, and where it sits relative to the current dealing range.",
+    interpretation: "In this framework, support and resistance are reference areas for possible reactions, not walls that must hold. A move through a zone is studied in two ways: a genuine break that continues, or a run beyond the zone that takes the resting liquidity and returns, which is the subject of the breakout versus liquidity grab concept.",
+    confirmation: "Practitioners wait for an actual reaction at the zone: rejection with a close back away from it, a sweep beyond it followed by a return, or a body close through it with displacement. The reaction, not the zone alone, is what gets logged.",
+    caveats: "Zones are drawn by hand, so two readers can draw them differently, and a zone tested many times is not automatically stronger: repeated tests can also mean the area is being consumed. A level that mattered on one timeframe may be invisible on another.",
   },
   {
     id: "bos",
@@ -75,6 +86,17 @@ const GAIA_CONCEPTS = [
     interpretation: "Practitioners watch equal highs and lows as reference levels: price may react there, sweep beyond them, or break through them. The level itself gives no direction.",
     confirmation: "Observe the reaction at the level: rejection with a close back inside, a sweep and return, or a clean close through with follow-through. Each outcome is read differently in course material.",
     caveats: "Exact equality is rare on continuous markets, so the tolerance you choose changes the read. Equal highs in a strong uptrend are often broken and continued, not reversed.",
+  },
+  {
+    id: "breakout-vs-liquidity-grab",
+    name: "Breakout vs Liquidity Grab",
+    aliases: ["breakout", "liquidity grab", "fakeout", "false break", "stop hunt", "cassure", "fausse cassure", "prise de liquidite"],
+    category: "liquidity",
+    description: "When price pushes beyond a well watched level, two readings are possible. A breakout closes beyond the level and keeps going, with displacement and follow-through. A liquidity grab, also called a fakeout or stop hunt, pushes beyond the level, often with a long wick, then closes back inside and moves the other way. The difference is usually only clear after the fact, which is why course material teaches waiting for the close.",
+    howToSpot: "Mark the level first (an equal high, a session high, a range boundary), then watch the candle that crosses it: where does the body close, how far does the wick reach beyond the level, and what do the next candles do. Note whether price accepts the new area or returns inside quickly.",
+    interpretation: "Practitioners read a close beyond the level with follow-through as continuation, in the same spirit as a BOS, and a quick return inside as a sign the move beyond the level found no lasting follow-through. Both are descriptions of completed candles, not reads available with certainty in real time.",
+    confirmation: "For a breakout, look for a body close beyond the level, displacement away from it, and a retest that holds. For a grab, look for the close back inside followed by structure shifting the other way, such as a CHoCH on a lower timeframe.",
+    caveats: "This is the classic trap of the framework: the same push beyond a level can be called a breakout while it is happening and a grab only after it fails. Deciding in advance what counts as acceptance (close, time, distance) is the only way to study it honestly, and news spikes can produce both patterns back to back.",
   },
   {
     id: "premium-discount",
@@ -143,6 +165,17 @@ const GAIA_CONCEPTS = [
     caveats: "Breaker, mitigation and rejection block definitions overlap and differ between sources, which makes backtesting the idea difficult. Keep one written definition in your notes and apply it consistently.",
   },
   {
+    id: "supply-demand",
+    name: "Supply and Demand Zones",
+    aliases: ["supply and demand", "supply zone", "demand zone", "offre et demande", "zone d offre", "zone de demande", "drop base rally", "rally base drop", "base"],
+    category: "imbalance",
+    description: "A demand zone is a small base of sideways candles followed by a strong bullish departure, in shapes taught as drop-base-rally or rally-base-rally. A supply zone is the mirror: a base followed by a strong bearish departure, taught as rally-base-drop or drop-base-drop. Practitioners study the base as an area where price may react if it returns. A fresh zone has not been revisited since the departure; once price returns and reacts, the zone is described as tested or mitigated.",
+    howToSpot: "Find the impulsive departure first, then step back to the base that preceded it and mark the base range, including its wicks. Note whether the departure left a fair value gap, how far price travelled before returning, and whether the zone has already been revisited.",
+    interpretation: "In course material, a supply or demand zone is a reference area for a possible reaction, studied together with premium or discount location. It differs from an order block in definition: the zone is the whole base where price balanced before departing, while an order block is the last opposite candle before the displacement leg.",
+    confirmation: "On a return to the zone, practitioners look for a reaction: rejection, a lower timeframe shift, or displacement away from the zone. A body close through the zone invalidates that particular zone.",
+    caveats: "Zone drawing varies between teachers (base body only, full range, departure candle included or not), and most zones on small timeframes are never revisited or are closed through. Freshness is an assumption about unseen orders, not something the chart can prove.",
+  },
+  {
     id: "kill-zones",
     name: "Kill Zones",
     aliases: ["kill zone", "kill zones", "london kill zone", "new york kill zone", "silver bullet", "session de londres", "session de new york", "horaires ict"],
@@ -152,6 +185,28 @@ const GAIA_CONCEPTS = [
     interpretation: "Practitioners use kill zones as a time filter: the same pattern is studied more seriously inside an active window than in quiet hours. Time alone gives no direction.",
     confirmation: "Combine the window with structure and levels: a sweep of a session high or low inside the window, followed by a shift, is the kind of sequence course material asks students to log.",
     caveats: "Session behavior changes with news, holidays and daylight saving shifts, and windows taught for one instrument may not fit another. Time filters do not replace risk management or a tested plan.",
+  },
+  {
+    id: "power-of-three",
+    name: "Power of 3 (AMD)",
+    aliases: ["power of 3", "power of three", "amd", "accumulation manipulation distribution", "judas swing", "pouvoir de trois"],
+    category: "time",
+    description: "The Power of 3, also taught as AMD, describes a three phase rhythm: accumulation, where price builds a range; manipulation, a move against the eventual direction that runs beyond one side of the range, often called a Judas swing when it happens at a session open; and distribution, the expansion in the opposite direction. The same rhythm is taught at several scales, from a single candle to a full session or week.",
+    howToSpot: "Mark the accumulation range first, then watch for the move that pushes beyond one side of it and fails to continue. Note the time of day, which side was taken, and whether price then expands through the other side of the range.",
+    interpretation: "Practitioners use the model as a narrative frame for study: the manipulation leg is read as the move that takes liquidity on one side before the real expansion. It is a way to organize observations after the fact, not a timetable that price must follow.",
+    confirmation: "The sequence is only studied once price returns inside the range after the manipulation leg and starts displacing the other way, ideally with a structure shift and a reaction at a mapped zone.",
+    caveats: "Any three moves can be relabeled accumulation, manipulation and distribution after the fact, which makes the model easy to overfit. Many ranges simply break and continue without a manipulation leg, and the phase boundaries are discretionary.",
+  },
+  {
+    id: "crt",
+    name: "CRT (Candle Range Theory)",
+    aliases: ["crt", "candle range theory", "theorie du range de bougie", "range de bougie", "candle range"],
+    category: "time",
+    description: "Candle Range Theory (CRT) uses the high and low of a reference candle, often from a higher timeframe, as a dealing range for the candles that follow. Price is studied inside that range: accumulation within the candle range, a manipulation move beyond one extreme, then expansion toward the other side of the range and beyond it. It is the Power of 3 rhythm applied to a single candle range.",
+    howToSpot: "Pick the reference candle in advance (for example a daily or four hour candle), mark its high and low, then follow the lower timeframe candles: where do they accumulate, which extreme gets taken first, and does price then travel across the range. Log the sequence without redrawing the range.",
+    interpretation: "Practitioners read the sweep of one extreme of the candle range, followed by a return inside, as the manipulation phase, and the travel across the range as distribution. The reference candle gives the study fixed boundaries instead of a range redrawn by hand.",
+    confirmation: "Look for the return inside the range after the extreme is taken, a structure shift on the lower timeframe, and displacement toward the opposite extreme. A close outside the range that keeps going is read as a simple breakout of the candle range, not as CRT.",
+    caveats: "The choice of reference candle and timeframe is discretionary, and different choices give different ranges on the same chart. Many candles are simply broken and continued, so the manipulation phase is often only visible in hindsight.",
   },
 ] as const satisfies readonly GaiaConcept[];
 

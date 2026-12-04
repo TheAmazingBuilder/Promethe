@@ -8,23 +8,28 @@ import {
 } from "@/lib/gaia/concepts/catalog";
 
 describe("Gaia ICT / SMC concept catalog", () => {
-  it("exposes the 12 base concepts in pedagogical order with unique ids", () => {
+  it("exposes the 17 concepts in pedagogical order with unique ids", () => {
     const concepts = listGaiaConcepts();
     const ids = concepts.map((concept) => concept.id);
 
     expect(ids).toEqual([
       "swing-structure",
+      "support-resistance",
       "bos",
       "choch-mss",
       "liquidity-sweep",
       "equal-highs-lows",
+      "breakout-vs-liquidity-grab",
       "premium-discount",
       "dealing-range",
       "fair-value-gap",
       "inverse-fair-value-gap",
       "order-block",
       "breaker-block",
+      "supply-demand",
       "kill-zones",
+      "power-of-three",
+      "crt",
     ]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -42,6 +47,11 @@ describe("Gaia ICT / SMC concept catalog", () => {
     expect(searchGaiaConcepts({ query: "plus hauts égaux" }).map((c) => c.id)).toContain("equal-highs-lows");
     expect(searchGaiaConcepts({ query: "fair-value-gap" }).map((c) => c.id)).toContain("fair-value-gap");
     expect(searchGaiaConcepts({ query: "CHoCH" }).map((c) => c.id)).toContain("choch-mss");
+    expect(searchGaiaConcepts({ query: "support et résistance" }).map((c) => c.id)).toContain("support-resistance");
+    expect(searchGaiaConcepts({ query: "fausse cassure" }).map((c) => c.id)).toContain("breakout-vs-liquidity-grab");
+    expect(searchGaiaConcepts({ query: "offre et demande" }).map((c) => c.id)).toContain("supply-demand");
+    expect(searchGaiaConcepts({ query: "power of 3" }).map((c) => c.id)).toContain("power-of-three");
+    expect(searchGaiaConcepts({ query: "candle range theory" }).map((c) => c.id)).toContain("crt");
   });
 
   it("combines text and category filters", () => {
@@ -49,10 +59,31 @@ describe("Gaia ICT / SMC concept catalog", () => {
     expect(results.map((c) => c.id)).toEqual(["fair-value-gap", "inverse-fair-value-gap"]);
     expect(searchGaiaConcepts({ category: "structure" }).map((c) => c.id)).toEqual([
       "swing-structure",
+      "support-resistance",
       "bos",
       "choch-mss",
     ]);
-    expect(searchGaiaConcepts({ category: "time" }).map((c) => c.id)).toEqual(["kill-zones"]);
+    expect(searchGaiaConcepts({ category: "liquidity" }).map((c) => c.id)).toEqual([
+      "liquidity-sweep",
+      "equal-highs-lows",
+      "breakout-vs-liquidity-grab",
+    ]);
+    expect(searchGaiaConcepts({ category: "premium-discount" }).map((c) => c.id)).toEqual([
+      "premium-discount",
+      "dealing-range",
+    ]);
+    expect(searchGaiaConcepts({ category: "imbalance" }).map((c) => c.id)).toEqual([
+      "fair-value-gap",
+      "inverse-fair-value-gap",
+      "order-block",
+      "breaker-block",
+      "supply-demand",
+    ]);
+    expect(searchGaiaConcepts({ category: "time" }).map((c) => c.id)).toEqual([
+      "kill-zones",
+      "power-of-three",
+      "crt",
+    ]);
   });
 
   it("returns all concepts for empty query and all filters", () => {
