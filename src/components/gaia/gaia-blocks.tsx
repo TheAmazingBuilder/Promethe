@@ -10,7 +10,9 @@
  */
 import * as React from "react";
 import { getCandlestickPattern } from "@/lib/gaia/patterns/catalog";
+import { getGaiaConcept } from "@/lib/gaia/concepts/catalog";
 import { PatternGlyph } from "./gaia-pattern-diagram";
+import { ConceptGlyph } from "./gaia-concept-diagram";
 import {
   AlertTriangle,
   ArrowUp,
@@ -762,7 +764,7 @@ export function GaiaBlockRow({
   onDragStart: (id: string) => void;
   onDragOver: (e: React.DragEvent, id: string) => void;
   onDragEnd: () => void;
-  onDrop: (id: string, patternId?: string, position?: "above" | "below") => void;
+  onDrop: (id: string, patternId?: string, position?: "above" | "below", conceptId?: string) => void;
   t: GaiaT;
 }) {
   const isDragging = dragState.dragId === block.id;
@@ -857,7 +859,8 @@ export function GaiaBlockRow({
     case "ref":
       body = <RefBlock block={block} ops={ops} t={t} />;
       break;
-    case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; body = pattern ? <figure className="my-2 flex max-w-sm items-center gap-4 rounded-lg border border-border bg-card p-3" data-testid="gaia-pattern-block"><div className="h-24 w-28 shrink-0" role="img" aria-label={`${pattern.name} diagram`}><PatternGlyph patternId={pattern.id} compact /></div><figcaption className="min-w-0"><strong className="block text-sm">{pattern.name}</strong><span className="text-xs text-muted-foreground">{pattern.description}</span></figcaption></figure> : <p className="text-sm text-destructive">{t("gaia.blocks.patternUnavailable")}</p>; break; }
+    case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; body = pattern ? <figure className="my-2 flex w-full min-w-0 max-w-sm items-center gap-4 overflow-hidden rounded-lg border border-border bg-card p-3" data-testid="gaia-pattern-block"><div className="h-24 w-28 shrink-0 overflow-hidden" role="img" aria-label={`${pattern.name} diagram`}><PatternGlyph patternId={pattern.id} compact /></div><figcaption className="min-w-0"><strong className="block break-words text-sm">{pattern.name}</strong><span className="break-words text-xs text-muted-foreground">{pattern.description}</span></figcaption></figure> : <p className="text-sm text-destructive">{t("gaia.blocks.patternUnavailable")}</p>; break; }
+    case "concept": { const concept = block.conceptId ? getGaiaConcept(block.conceptId) : null; body = concept ? <figure className="my-2 flex w-full min-w-0 max-w-md items-center gap-4 overflow-hidden rounded-lg border border-border bg-card p-3" data-testid="gaia-concept-block"><div className="h-24 w-36 shrink-0 overflow-hidden" role="img" aria-label={`${concept.name} diagram`}><ConceptGlyph conceptId={concept.id} compact /></div><figcaption className="min-w-0"><strong className="block break-words text-sm">{concept.name}</strong><span className="break-words text-xs text-muted-foreground">{concept.description}</span></figcaption></figure> : <p className="text-sm text-destructive">{t("gaia.blocks.conceptUnavailable")}</p>; break; }
     default:
       body = <TextBlockBody block={block} ops={ops} t={t} />;
   }
@@ -873,9 +876,10 @@ export function GaiaBlockRow({
       onDrop={(e) => {
         e.preventDefault();
         const patternId = e.dataTransfer.getData("application/x-promethe-gaia-pattern");
+        const conceptId = e.dataTransfer.getData("application/x-promethe-gaia-concept");
         const rect = e.currentTarget.getBoundingClientRect();
         const position = e.clientY < rect.top + rect.height / 2 ? "above" : "below";
-        onDrop(block.id, patternId || undefined, position);
+        onDrop(block.id, patternId || undefined, position, conceptId || undefined);
       }}
     >
       {showAbove ? (

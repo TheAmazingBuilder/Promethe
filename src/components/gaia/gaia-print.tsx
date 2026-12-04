@@ -18,7 +18,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getCandlestickPattern } from "@/lib/gaia/patterns/catalog";
+import { getGaiaConcept } from "@/lib/gaia/concepts/catalog";
 import { PatternGlyph } from "./gaia-pattern-diagram";
+import { ConceptGlyph } from "./gaia-concept-diagram";
 import {
   GAIA_REF_META,
   gaiaRefLabel,
@@ -120,7 +122,8 @@ function PrintBlock({ block, t }: { block: GaiaBlock; t: GaiaT }) {
         </table>
       );
     }
-    case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; return pattern ? <figure className="my-3 flex items-center gap-3 break-inside-avoid"><div className="h-24 w-28 shrink-0" role="img" aria-label={`${pattern.name} diagram`}><PatternGlyph patternId={pattern.id} compact /></div><figcaption><strong>{pattern.name}</strong><p className="text-xs">{pattern.description}</p></figcaption></figure> : null; }
+    case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; return pattern ? <figure className="my-3 flex min-w-0 items-center gap-3 overflow-hidden break-inside-avoid"><div className="h-24 w-28 shrink-0 overflow-hidden" role="img" aria-label={`${pattern.name} diagram`}><PatternGlyph patternId={pattern.id} compact /></div><figcaption className="min-w-0"><strong className="break-words">{pattern.name}</strong><p className="break-words text-xs">{pattern.description}</p></figcaption></figure> : null; }
+    case "concept": { const concept = block.conceptId ? getGaiaConcept(block.conceptId) : null; return concept ? <figure className="my-3 flex min-w-0 items-center gap-3 overflow-hidden break-inside-avoid"><div className="h-24 w-36 shrink-0 overflow-hidden" role="img" aria-label={`${concept.name} diagram`}><ConceptGlyph conceptId={concept.id} compact /></div><figcaption className="min-w-0"><strong className="break-words">{concept.name}</strong><p className="break-words text-xs">{concept.description}</p></figcaption></figure> : null; }
     case "ref": {
       if (!block.ref) return null;
       const meta = GAIA_REF_META[block.ref.kind];

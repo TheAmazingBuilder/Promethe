@@ -52,7 +52,8 @@ export type GaiaBlockType =
   | "table"
   | "image"
   | "ref"
-  | "pattern";
+  | "pattern"
+  | "concept";
 
 export type GaiaCalloutTone = "info" | "tip" | "warn" | "risk";
 
@@ -86,6 +87,7 @@ export interface GaiaBlock {
   rows?: string[][];
   ref?: GaiaBlockRef;
   patternId?: string;
+  conceptId?: string;
 }
 
 export interface GaiaLessonRef {

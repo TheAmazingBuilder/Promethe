@@ -79,14 +79,20 @@ export function PatternGlyph({
   const width = compact ? 112 : 176;
   const height = compact ? 62 : 82;
   const spacing = width / (candles.length + 1);
+  // Baseline stays inside the candle zone so it never reads as a band
+  // that sticks out past the candles on wide containers.
+  const baselinePad = compact ? 12 : 16;
+  const baselineX1 = Math.max(4, spacing - baselinePad);
+  const baselineX2 = Math.min(width - 4, width - spacing + baselinePad);
   return (
     <svg
       aria-hidden="true"
       viewBox={`0 0 ${width} ${height}`}
-      className={compact ? "h-14 w-full" : "h-20 w-full"}
+      preserveAspectRatio="xMidYMid meet"
+      className={compact ? "mx-auto h-14 w-full max-w-[140px]" : "mx-auto h-20 w-full max-w-[240px]"}
       role="presentation"
     >
-      <line x1="4" y1={height - 5} x2={width - 4} y2={height - 5} stroke="currentColor" opacity=".12" />
+      <line x1={baselineX1} y1={height - 5} x2={baselineX2} y2={height - 5} stroke="currentColor" opacity=".12" />
       {candles.map((candle, index) => {
         const x = spacing * (index + 1);
         const top = Math.min(candle.open, candle.close);
