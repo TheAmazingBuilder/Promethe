@@ -49,6 +49,19 @@ async function seedTrade(
   return row;
 }
 
+/**
+ * Exit/entry instants relative to today (UTC), so the last30 window and
+ * its comparison window ([today-59, today-29) in the user timezone)
+ * keep the same meaning whenever the suite runs. Midday UTC keeps the
+ * local calendar day (America/Toronto) equal to the UTC day.
+ */
+function daysAgoAt(days: number, hourUtc: number): Date {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days, hourUtc, 0, 0)
+  );
+}
+
 beforeAll(async () => {
   const existing = await db.instrument.findFirst({
     where: { userId: null, symbol: "XAUUSD" },
@@ -92,8 +105,8 @@ beforeAll(async () => {
     ...base,
     accountId: accountA,
     session: "LONDON",
-    entryTime: new Date(Date.UTC(2026, 10, 12, 14, 0, 0)),
-    exitTime: new Date(Date.UTC(2026, 10, 12, 16, 0, 0)),
+    entryTime: daysAgoAt(3, 14),
+    exitTime: daysAgoAt(3, 16),
     exitPrice: "2010",
     netPnl: "100",
     rMultiple: "1",
@@ -103,33 +116,33 @@ beforeAll(async () => {
     ...base,
     accountId: accountB,
     session: "LONDON",
-    entryTime: new Date(Date.UTC(2026, 10, 13, 14, 0, 0)),
-    exitTime: new Date(Date.UTC(2026, 10, 13, 16, 0, 0)),
+    entryTime: daysAgoAt(2, 14),
+    exitTime: daysAgoAt(2, 16),
     exitPrice: "1995",
     netPnl: "-50",
     pnlCurrency: "CAD",
     rMultiple: "-0.5",
     resultType: "LOSS",
   });
-  // Outside last30: A wins +500 (June 2025).
+  // Outside last30 and outside its compare window: A wins +500.
   await seedTrade("oldA", {
     ...base,
     accountId: accountA,
     session: "LONDON",
-    entryTime: new Date(Date.UTC(2025, 5, 10, 14, 0, 0)),
-    exitTime: new Date(Date.UTC(2025, 5, 10, 16, 0, 0)),
+    entryTime: daysAgoAt(400, 14),
+    exitTime: daysAgoAt(400, 16),
     exitPrice: "2050",
     netPnl: "500",
     rMultiple: "5",
     resultType: "WIN",
   });
-  // Compare window of last30 ([2026-09-20, 2026-10-20)): A wins +20.
+  // Compare window of last30 ([today-59, today-29)): A wins +20.
   await seedTrade("compareA", {
     ...base,
     accountId: accountA,
     session: "LONDON",
-    entryTime: new Date(Date.UTC(2026, 9, 5, 14, 0, 0)),
-    exitTime: new Date(Date.UTC(2026, 9, 5, 16, 0, 0)),
+    entryTime: daysAgoAt(40, 14),
+    exitTime: daysAgoAt(40, 16),
     exitPrice: "2002",
     netPnl: "20",
     rMultiple: "0.2",
@@ -141,7 +154,7 @@ beforeAll(async () => {
     accountId: accountA,
     status: "OPEN",
     session: "LONDON",
-    entryTime: new Date(Date.UTC(2026, 10, 17, 14, 0, 0)),
+    entryTime: daysAgoAt(1, 14),
     exitTime: null,
     exitPrice: null,
     netPnl: null,
