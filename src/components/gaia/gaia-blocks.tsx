@@ -15,12 +15,15 @@ import { PatternGlyph } from "./gaia-pattern-diagram";
 import { ConceptGlyph } from "./gaia-concept-diagram";
 import { SchemaGlyph } from "./gaia-schema-diagram";
 import { GaiaSchemaEditor } from "./gaia-schema-editor";
+import { downloadGaiaSchemaPng } from "./gaia-schema-export";
+import { useToast } from "@/hooks/use-toast";
 import {
   AlertTriangle,
   ArrowUp,
   ArrowDown,
   ChevronRight,
   Copy,
+  Download,
   GripVertical,
   Info,
   Lightbulb,
@@ -591,13 +594,20 @@ function SchemaBlock({
   t: GaiaT;
 }) {
   const [editorOpen, setEditorOpen] = React.useState(false);
+  const { toast } = useToast();
   if (!block.schema) {
     return <p className="text-sm text-destructive">{t("gaia.blocks.schemaUnavailable")}</p>;
   }
+  const schema = block.schema;
   return (
     <figure data-testid="gaia-schema-block" className="my-2 w-full min-w-0 overflow-hidden rounded-lg border border-border bg-card">
-      <div className="max-h-96 overflow-hidden" role="img" aria-label={block.caption ?? t("gaia.blocks.schemaAlt")}>
-        <SchemaGlyph schema={block.schema} src={block.src} title={block.caption ?? t("gaia.blocks.schemaAlt")} />
+      <div
+        className="max-h-96 overflow-hidden"
+        role="img"
+        aria-label={block.caption ?? t("gaia.blocks.schemaAlt")}
+        onDoubleClick={() => setEditorOpen(true)}
+      >
+        <SchemaGlyph schema={schema} src={block.src} title={block.caption ?? t("gaia.blocks.schemaAlt")} />
       </div>
       <figcaption className="flex items-center gap-2 border-t px-2 py-1.5">
         <Input
@@ -607,6 +617,21 @@ function SchemaBlock({
           aria-label={t("gaia.blocks.captionLabel")}
           className="h-7 border-transparent bg-transparent text-xs"
         />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 shrink-0"
+          data-testid="gaia-schema-export"
+          aria-label={t("gaia.schema.exportPng")}
+          onClick={() => {
+            void downloadGaiaSchemaPng(schema, block.src).then((ok) => {
+              if (!ok) toast({ title: t("gaia.schema.exportFailed"), variant: "destructive" });
+            });
+          }}
+        >
+          <Download className="size-3.5" aria-hidden="true" />
+        </Button>
         <Button
           type="button"
           variant="outline"

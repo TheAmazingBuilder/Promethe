@@ -5138,7 +5138,40 @@
       "cancel": "Cancel",
       "canvasLabel": "Schema canvas",
       "emptyHint": "Pick a tool, then drag on the canvas to draw. Labels and text are placed with a click.",
-      "elements": "elements"
+      "elements": "elements",
+      "cursorLabel": "Cursor",
+      "cursor": {
+        "arrow": "Arrow",
+        "hand": "Hand",
+        "crosshair": "Crosshair",
+        "dot": "Dot",
+        "eraser": "Eraser"
+      },
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "resetView": "Reset view",
+      "snap": "Snap to grid",
+      "layers": {
+        "label": "Layers",
+        "front": "To front",
+        "back": "To back",
+        "up": "Up",
+        "down": "Down"
+      },
+      "rotate": {
+        "label": "Rotation",
+        "reset": "Reset"
+      },
+      "crop": {
+        "label": "Crop",
+        "apply": "Apply crop",
+        "reset": "Full image",
+        "cancel": "Cancel",
+        "hint": "Drag on the image to select the area to keep. Elements stay relative to the cropped view."
+      },
+      "exportPng": "Export PNG",
+      "exportFailed": "The PNG export failed. Try again.",
+      "selected": "selected"
     },
     "refKinds": {
       "trade": "Trade",

@@ -15,9 +15,37 @@ import {
   GAIA_SCHEMA_LINE_COLOR,
   GAIA_SCHEMA_ZONE_COLORS,
   gaiaSchemaCanvasSize,
+  gaiaSchemaCropOf,
+  gaiaSchemaElementCenter,
+  gaiaSchemaSourceSize,
   type GaiaSchema,
   type GaiaSchemaElement,
 } from "@/lib/gaia/schema";
+
+/** Rotation in degrees for the element kinds that support it (V2). */
+export function schemaElementRotation(element: GaiaSchemaElement): number {
+  if (
+    element.kind === "line" ||
+    element.kind === "arrow" ||
+    element.kind === "label" ||
+    element.kind === "text"
+  ) {
+    return element.rotation ?? 0;
+  }
+  return 0;
+}
+
+/** SVG transform rotating an element around its center, when rotated. */
+export function schemaElementTransform(
+  element: GaiaSchemaElement,
+  width: number,
+  height: number,
+): string | undefined {
+  const rotation = schemaElementRotation(element);
+  if (rotation === 0) return undefined;
+  const center = gaiaSchemaElementCenter(element);
+  return `rotate(${rotation} ${center.x * width} ${center.y * height})`;
+}
 
 export function SchemaElementShape({
   element,
@@ -34,6 +62,7 @@ export function SchemaElementShape({
 }) {
   const fontSize = Math.max(11, width * 0.024);
   const selectionStroke = selected ? 2.5 : 0;
+  const transform = schemaElementTransform(element, width, height);
   const interactive = onPointerDown
     ? { onPointerDown, style: { cursor: "move" } as React.CSSProperties }
     : {};
@@ -113,7 +142,7 @@ export function SchemaElementShape({
       const x2 = element.x2 * width;
       const y2 = element.y2 * height;
       return (
-        <g {...interactive}>
+        <g {...interactive} transform={transform}>
           <line
             x1={x1}
             y1={y1}
@@ -149,7 +178,7 @@ export function SchemaElementShape({
       const y2 = element.y2 * height;
       const markerId = `schema-arrow-${element.id}`;
       return (
-        <g {...interactive}>
+        <g {...interactive} transform={transform}>
           <defs>
             <marker id={markerId} markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
               <path d="M0,0 L0,6 L7,3 z" fill={GAIA_SCHEMA_ARROW_COLOR} />
@@ -172,6 +201,7 @@ export function SchemaElementShape({
       return (
         <text
           {...interactive}
+          transform={transform}
           x={element.x * width}
           y={element.y * height}
           fontSize={fontSize}
@@ -189,6 +219,7 @@ export function SchemaElementShape({
       return (
         <text
           {...interactive}
+          transform={transform}
           x={element.x * width}
           y={element.y * height}
           fontSize={fontSize * 0.9}
@@ -217,6 +248,8 @@ export function SchemaGlyph({
   const { width, height } = gaiaSchemaCanvasSize(schema);
   const gridId = React.useId().replace(/[^a-zA-Z0-9]/g, "");
   const isImage = schema.background.kind === "image";
+  const source = gaiaSchemaSourceSize(schema);
+  const crop = gaiaSchemaCropOf(schema);
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
@@ -226,7 +259,14 @@ export function SchemaGlyph({
       preserveAspectRatio="xMidYMid meet"
     >
       {isImage && src ? (
-        <image href={src} x={0} y={0} width={width} height={height} preserveAspectRatio="none" />
+        <image
+          href={src}
+          x={-crop.x * source.width}
+          y={-crop.y * source.height}
+          width={source.width}
+          height={source.height}
+          preserveAspectRatio="none"
+        />
       ) : (
         <>
           <defs>

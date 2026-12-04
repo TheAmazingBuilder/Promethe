@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Gaia - ICT / SMC schema editor (tranche 4).
+ * Gaia - ICT / SMC schema editor (tranche 4, V2).
  *
  * Dialog editor for schema blocks, modeled on the trade screenshot
  * annotation editor (normalized 0..1 coordinates, pointer capture, drag
@@ -10,23 +10,42 @@
  * lines, arrows, short labels (BOS, CHoCH, EQH, EQL...) and free text.
  * Two backgrounds: a blank grid for course schemas, or an imported chart
  * screenshot (same image mechanism as image blocks) for analysis markup.
+ * V2 adds zoom and pan, a cursor section (arrow, hand, crosshair, dot,
+ * eraser), layer ordering, multi-selection, grid snapping, adjustable
+ * candle width, rotation, background cropping and PNG export.
  * Markup for study only: no prediction tool, no signal.
  */
 import * as React from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
+  BringToFront,
   CandlestickChart,
   Check,
+  CircleDot,
+  Crop,
+  Crosshair,
+  Download,
+  Eraser,
+  Hand,
   Loader2,
+  Magnet,
+  Maximize,
   Minus,
   MousePointer2,
   Redo2,
+  RotateCcw,
+  RotateCw,
+  SendToBack,
   Square,
   Tag,
   Trash2,
   Type,
   Undo2,
   Upload,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,31 +61,62 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import {
   GAIA_MAX_SCHEMA_ELEMENTS,
+  GAIA_SCHEMA_GRID_COLS,
+  GAIA_SCHEMA_GRID_ROWS,
   GAIA_SCHEMA_ZONE_COLORS,
   GAIA_SCHEMA_ZONE_TYPES,
   gaiaSchemaCanvasSize,
+  gaiaSchemaCropOf,
+  gaiaSchemaElementBounds,
+  gaiaSchemaElementCenter,
   gaiaSchemaSchema,
+  gaiaSchemaSourceSize,
+  reorderGaiaSchemaElement,
+  reorderGaiaSchemaElements,
+  rotateGaiaSchemaPoint,
+  snapGaiaSchemaValue,
   type GaiaSchema,
+  type GaiaSchemaCrop,
   type GaiaSchemaElement,
   type GaiaSchemaZoneType,
 } from "@/lib/gaia/schema";
-import { SchemaElementShape } from "./gaia-schema-diagram";
+import { SchemaElementShape, schemaElementRotation } from "./gaia-schema-diagram";
+import { downloadGaiaSchemaPng } from "./gaia-schema-export";
 import type { GaiaT } from "./gaia-shared";
 
 type Tool = "select" | "candle" | "zone" | "line" | "arrow" | "label" | "text";
+type CursorMode = "arrow" | "hand" | "crosshair" | "dot" | "eraser";
 
 type Snapshot = { schema: GaiaSchema; src: string | undefined };
+type View = { scale: number; tx: number; ty: number };
 
 type DragState =
   | { mode: "create"; tool: "candle" | "zone" | "line" | "arrow"; start: [number, number]; current: [number, number] }
-  | { mode: "move"; id: string; start: [number, number]; original: GaiaSchemaElement }
-  | { mode: "resize"; id: string; handle: string; original: GaiaSchemaElement };
+  | { mode: "move"; ids: string[]; start: [number, number]; originals: GaiaSchemaElement[]; before: GaiaSchemaElement[] }
+  | { mode: "resize"; id: string; handle: string; original: GaiaSchemaElement; before: GaiaSchemaElement[] }
+  | { mode: "rotate"; id: string; center: { x: number; y: number }; startAngle: number; originalRotation: number; before: GaiaSchemaElement[] }
+  | { mode: "pan"; startClient: [number, number]; startView: View }
+  | { mode: "marquee"; start: [number, number]; current: [number, number]; additive: boolean }
+  | { mode: "crop"; start: [number, number]; current: [number, number] };
 
 const LABEL_PRESETS = ["BOS", "CHoCH", "MSS", "EQH", "EQL", "BSL", "SSL", "FVG", "OB"];
 const MAX_IMAGE_BYTES = 2_000_000;
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 8;
 
 function clamp(value: number): number {
   return Math.min(1, Math.max(0, value));
+}
+
+function clampRange(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function normalizeAngle(degrees: number): number {
+  let angle = degrees % 360;
+  if (angle > 180) angle -= 360;
+  if (angle < -180) angle += 360;
+  return Math.round(angle * 10) / 10;
 }
 
 function newElementId(): string {
@@ -123,15 +173,23 @@ export function GaiaSchemaEditor({
   const [src, setSrc] = React.useState<string | undefined>(initialSrc);
   const [caption, setCaption] = React.useState(initialCaption ?? "");
   const [tool, setTool] = React.useState<Tool>("select");
+  const [cursorMode, setCursorMode] = React.useState<CursorMode>("arrow");
   const [zoneType, setZoneType] = React.useState<GaiaSchemaZoneType>("fvg");
   const [noteText, setNoteText] = React.useState("");
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [drag, setDrag] = React.useState<DragState | null>(null);
+  const [view, setView] = React.useState<View>({ scale: 1, tx: 0, ty: 0 });
+  const [snap, setSnap] = React.useState(false);
+  const [pointerPos, setPointerPos] = React.useState<[number, number] | null>(null);
+  const [cropMode, setCropMode] = React.useState(false);
+  const [cropDraft, setCropDraft] = React.useState<GaiaSchemaCrop | null>(null);
   const [undoStack, setUndoStack] = React.useState<Snapshot[]>([]);
   const [redoStack, setRedoStack] = React.useState<Snapshot[]>([]);
   const [imageLoading, setImageLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [chartUrl, setChartUrl] = React.useState("");
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const viewportRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -139,17 +197,30 @@ export function GaiaSchemaEditor({
     setSrc(initialSrc);
     setCaption(initialCaption ?? "");
     setTool("select");
-    setSelectedId(null);
+    setCursorMode("arrow");
+    setSelectedIds([]);
     setDrag(null);
+    setView({ scale: 1, tx: 0, ty: 0 });
+    setSnap(false);
+    setPointerPos(null);
+    setCropMode(false);
+    setCropDraft(null);
     setUndoStack([]);
     setRedoStack([]);
     setNoteText("");
     setChartUrl("");
   }, [open, initialSchema, initialSrc, initialCaption]);
 
-  const { width, height } = gaiaSchemaCanvasSize(schema);
+  const canvas = gaiaSchemaCanvasSize(schema);
+  const source = gaiaSchemaSourceSize(schema);
+  const crop = gaiaSchemaCropOf(schema);
+  const width = cropMode ? source.width : canvas.width;
+  const height = cropMode ? source.height : canvas.height;
   const isImage = schema.background.kind === "image";
-  const selected = schema.elements.find((e) => e.id === selectedId) ?? null;
+  const selected =
+    selectedIds.length === 1
+      ? (schema.elements.find((e) => e.id === selectedIds[0]) ?? null)
+      : null;
 
   const commit = React.useCallback(
     (next: GaiaSchema, nextSrc: string | undefined) => {
@@ -170,7 +241,7 @@ export function GaiaSchemaEditor({
     setRedoStack((stack) => [...stack, { schema, src }]);
     setSchema(previous.schema);
     setSrc(previous.src);
-    setSelectedId(null);
+    setSelectedIds([]);
   };
 
   const redo = () => {
@@ -180,7 +251,14 @@ export function GaiaSchemaEditor({
     setUndoStack((stack) => [...stack, { schema, src }]);
     setSchema(next.schema);
     setSrc(next.src);
-    setSelectedId(null);
+    setSelectedIds([]);
+  };
+
+  const deleteSelected = () => {
+    if (selectedIds.length === 0) return;
+    const ids = new Set(selectedIds);
+    setElements(schema.elements.filter((e) => !ids.has(e.id)));
+    setSelectedIds([]);
   };
 
   React.useEffect(() => {
@@ -188,10 +266,18 @@ export function GaiaSchemaEditor({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.length > 0) {
         event.preventDefault();
-        setElements(schema.elements.filter((e) => e.id !== selectedId));
-        setSelectedId(null);
+        deleteSelected();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setSelectedIds(schema.elements.map((e) => e.id));
+      }
+      if (event.key === "Escape") {
+        setSelectedIds([]);
+        setCropMode(false);
+        setCropDraft(null);
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -207,6 +293,50 @@ export function GaiaSchemaEditor({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Wheel zoom toward the cursor (non-passive so the page does not scroll).
+  React.useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!open || !viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const cx = event.clientX - rect.left;
+      const cy = event.clientY - rect.top;
+      setView((current) => {
+        const factor = event.deltaY < 0 ? 1.1 : 0.9;
+        const scale = clampRange(current.scale * factor, MIN_SCALE, MAX_SCALE);
+        const ratio = scale / current.scale;
+        return {
+          scale,
+          tx: cx - (cx - current.tx) * ratio,
+          ty: cy - (cy - current.ty) * ratio,
+        };
+      });
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", onWheel);
+  }, [open]);
+
+  const zoomBy = (factor: number) => {
+    const viewport = viewportRef.current;
+    const rect = viewport?.getBoundingClientRect();
+    const cx = rect ? rect.width / 2 : 0;
+    const cy = rect ? rect.height / 2 : 0;
+    setView((current) => {
+      const scale = clampRange(current.scale * factor, MIN_SCALE, MAX_SCALE);
+      const ratio = scale / current.scale;
+      return { scale, tx: cx - (cx - current.tx) * ratio, ty: cy - (cy - current.ty) * ratio };
+    });
+  };
+
+  const snapPoint = (x: number, y: number): [number, number] => {
+    if (!snap) return [x, y];
+    return [
+      clamp(snapGaiaSchemaValue(x, GAIA_SCHEMA_GRID_COLS)),
+      clamp(snapGaiaSchemaValue(y, GAIA_SCHEMA_GRID_ROWS)),
+    ];
+  };
+
   const pointFromEvent = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect();
     return [
@@ -221,7 +351,7 @@ export function GaiaSchemaEditor({
       return;
     }
     setElements([...schema.elements, element]);
-    setSelectedId(element.id);
+    setSelectedIds([element.id]);
   };
 
   const updateElement = (id: string, patch: Partial<GaiaSchemaElement>, commitHistory = true) => {
@@ -230,8 +360,31 @@ export function GaiaSchemaEditor({
     else setSchema({ ...schema, elements });
   };
 
+  const updateElements = (updates: Map<string, GaiaSchemaElement>, commitHistory = false) => {
+    const elements = schema.elements.map((e) => updates.get(e.id) ?? e);
+    if (commitHistory) setElements(elements);
+    else setSchema({ ...schema, elements });
+  };
+
+  const pushDragHistory = (before: GaiaSchemaElement[]) => {
+    setUndoStack((stack) => [...stack.slice(-49), { schema: { ...schema, elements: before }, src }]);
+    setRedoStack([]);
+  };
+
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    const [x, y] = pointFromEvent(event);
+    if (cropMode) {
+      const [x, y] = pointFromEvent(event);
+      setDrag({ mode: "crop", start: [x, y], current: [x, y] });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (cursorMode === "hand") {
+      setDrag({ mode: "pan", startClient: [event.clientX, event.clientY], startView: view });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    const [rawX, rawY] = pointFromEvent(event);
+    const [x, y] = snapPoint(rawX, rawY);
     if (tool === "label" || tool === "text") {
       const text = noteText.trim();
       if (!text) return;
@@ -244,26 +397,42 @@ export function GaiaSchemaEditor({
       return;
     }
     if (tool === "select") {
-      setSelectedId(null);
+      setDrag({ mode: "marquee", start: [rawX, rawY], current: [rawX, rawY], additive: event.shiftKey });
+      event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
-    setSelectedId(null);
+    setSelectedIds([]);
     setDrag({ mode: "create", tool, start: [x, y], current: [x, y] });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const onElementPointerDown = (element: GaiaSchemaElement) => (event: React.PointerEvent<SVGElement>) => {
-    if (tool !== "select") return;
+    if (cropMode) return;
+    if (cursorMode === "eraser") {
+      event.stopPropagation();
+      setElements(schema.elements.filter((e) => e.id !== element.id));
+      setSelectedIds((ids) => ids.filter((id) => id !== element.id));
+      return;
+    }
+    if (tool !== "select" || cursorMode === "hand") return;
     event.stopPropagation();
-    setSelectedId(element.id);
     const svg = event.currentTarget.ownerSVGElement;
     if (!svg) return;
+    if (event.shiftKey) {
+      setSelectedIds((ids) =>
+        ids.includes(element.id) ? ids.filter((id) => id !== element.id) : [...ids, element.id],
+      );
+      return;
+    }
     const rect = svg.getBoundingClientRect();
     const start: [number, number] = [
       clamp((event.clientX - rect.left) / Math.max(rect.width, 1)),
       clamp((event.clientY - rect.top) / Math.max(rect.height, 1)),
     ];
-    setDrag({ mode: "move", id: element.id, start, original: element });
+    const ids = selectedIds.includes(element.id) ? selectedIds : [element.id];
+    if (!selectedIds.includes(element.id)) setSelectedIds([element.id]);
+    const originals = schema.elements.filter((e) => ids.includes(e.id));
+    setDrag({ mode: "move", ids, start, originals, before: schema.elements });
     svg.setPointerCapture(event.pointerId);
   };
 
@@ -271,20 +440,75 @@ export function GaiaSchemaEditor({
     event.stopPropagation();
     const svg = event.currentTarget.ownerSVGElement;
     if (!svg) return;
-    setDrag({ mode: "resize", id: element.id, handle, original: element });
+    if (handle === "rotate") {
+      const rect = svg.getBoundingClientRect();
+      const px = clamp((event.clientX - rect.left) / Math.max(rect.width, 1)) * width;
+      const py = clamp((event.clientY - rect.top) / Math.max(rect.height, 1)) * height;
+      const center = gaiaSchemaElementCenter(element);
+      const startAngle = (Math.atan2(py - center.y * height, px - center.x * width) * 180) / Math.PI;
+      setDrag({
+        mode: "rotate",
+        id: element.id,
+        center,
+        startAngle,
+        originalRotation: schemaElementRotation(element),
+        before: schema.elements,
+      });
+    } else {
+      setDrag({ mode: "resize", id: element.id, handle, original: element, before: schema.elements });
+    }
     svg.setPointerCapture(event.pointerId);
   };
 
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType !== "touch") {
+      setPointerPos(pointFromEvent(event));
+    }
     if (!drag) return;
-    const [x, y] = pointFromEvent(event);
+    if (drag.mode === "pan") {
+      setView({
+        ...drag.startView,
+        tx: drag.startView.tx + (event.clientX - drag.startClient[0]),
+        ty: drag.startView.ty + (event.clientY - drag.startClient[1]),
+      });
+      return;
+    }
+    const [rawX, rawY] = pointFromEvent(event);
+    if (drag.mode === "crop") {
+      setDrag({ ...drag, current: [rawX, rawY] });
+      return;
+    }
+    if (drag.mode === "marquee") {
+      setDrag({ ...drag, current: [rawX, rawY] });
+      return;
+    }
+    const [x, y] = snapPoint(rawX, rawY);
     if (drag.mode === "create") {
       setDrag({ ...drag, current: [x, y] });
       return;
     }
     if (drag.mode === "move") {
-      const moved = moveElement(drag.original, x - drag.start[0], y - drag.start[1]);
-      updateElement(drag.id, moved, false);
+      let dx = rawX - drag.start[0];
+      let dy = rawY - drag.start[1];
+      if (snap && drag.originals.length > 0) {
+        const bounds = gaiaSchemaElementBounds(drag.originals[0]);
+        dx = snapGaiaSchemaValue(bounds.x + dx, GAIA_SCHEMA_GRID_COLS) - bounds.x;
+        dy = snapGaiaSchemaValue(bounds.y + dy, GAIA_SCHEMA_GRID_ROWS) - bounds.y;
+      }
+      const updates = new Map<string, GaiaSchemaElement>();
+      for (const original of drag.originals) {
+        updates.set(original.id, moveElement(original, dx, dy));
+      }
+      updateElements(updates);
+      return;
+    }
+    if (drag.mode === "rotate") {
+      const px = rawX * width;
+      const py = rawY * height;
+      const angle = (Math.atan2(py - drag.center.y * height, px - drag.center.x * width) * 180) / Math.PI;
+      let rotation = normalizeAngle(drag.originalRotation + (angle - drag.startAngle));
+      if (snap || event.shiftKey) rotation = normalizeAngle(Math.round(rotation / 15) * 15);
+      updateElement(drag.id, { rotation: rotation === 0 ? undefined : rotation } as Partial<GaiaSchemaElement>, false);
       return;
     }
     // resize
@@ -300,16 +524,56 @@ export function GaiaSchemaEditor({
     } else if (original.kind === "candle" && drag.handle === "bottom") {
       const bodyBottom = Math.max(y, original.bodyTop + 0.004);
       updateElement(drag.id, { bodyBottom, wickBottom: Math.max(original.wickBottom, bodyBottom) }, false);
-    } else if ((original.kind === "line" || original.kind === "arrow") && drag.handle === "p1") {
-      updateElement(drag.id, { x1: x, y1: y }, false);
-    } else if ((original.kind === "line" || original.kind === "arrow") && drag.handle === "p2") {
-      updateElement(drag.id, { x2: x, y2: y }, false);
+    } else if (original.kind === "candle" && drag.handle === "width") {
+      let w = clampRange(2 * Math.abs(rawX - original.x), 0.004, 0.25);
+      if (snap) w = clampRange(snapGaiaSchemaValue(w, GAIA_SCHEMA_GRID_COLS), 0.004, 0.25);
+      updateElement(drag.id, { w }, false);
+    } else if ((original.kind === "line" || original.kind === "arrow") && (drag.handle === "p1" || drag.handle === "p2")) {
+      const rotation = schemaElementRotation(original);
+      let px = x;
+      let py = y;
+      if (rotation !== 0) {
+        const center = gaiaSchemaElementCenter(original);
+        const unrotated = rotateGaiaSchemaPoint(
+          x * width,
+          y * height,
+          center.x * width,
+          center.y * height,
+          -rotation,
+        );
+        px = clamp(unrotated.x / width);
+        py = clamp(unrotated.y / height);
+      }
+      if (drag.handle === "p1") updateElement(drag.id, { x1: px, y1: py }, false);
+      else updateElement(drag.id, { x2: px, y2: py }, false);
     }
   };
 
   const onPointerUp = () => {
     if (!drag) return;
-    if (drag.mode === "create") {
+    if (drag.mode === "crop") {
+      const x = Math.min(drag.start[0], drag.current[0]);
+      const y = Math.min(drag.start[1], drag.current[1]);
+      const w = Math.abs(drag.current[0] - drag.start[0]);
+      const h = Math.abs(drag.current[1] - drag.start[1]);
+      if (w >= 0.01 && h >= 0.01) setCropDraft({ x, y, w, h });
+    } else if (drag.mode === "marquee") {
+      const x = Math.min(drag.start[0], drag.current[0]);
+      const y = Math.min(drag.start[1], drag.current[1]);
+      const w = Math.abs(drag.current[0] - drag.start[0]);
+      const h = Math.abs(drag.current[1] - drag.start[1]);
+      if (w < 0.004 && h < 0.004) {
+        if (!drag.additive) setSelectedIds([]);
+      } else {
+        const hit = schema.elements
+          .filter((element) => {
+            const b = gaiaSchemaElementBounds(element);
+            return b.x < x + w && b.x + b.w > x && b.y < y + h && b.y + b.h > y;
+          })
+          .map((element) => element.id);
+        setSelectedIds((ids) => (drag.additive ? [...new Set([...ids, ...hit])] : hit));
+      }
+    } else if (drag.mode === "create") {
       const [x1, y1] = drag.start;
       const [x2, y2] = drag.current;
       if (drag.tool === "candle") {
@@ -347,20 +611,10 @@ export function GaiaSchemaEditor({
           addElement({ id: newElementId(), kind: "arrow", x1, y1, x2, y2 });
         }
       }
-    } else {
-      // move or resize finished: record one history entry with the
-      // pre-drag snapshot so a single undo reverts the whole gesture.
-      setUndoStack((stack) => [
-        ...stack.slice(-49),
-        {
-          schema: {
-            ...schema,
-            elements: schema.elements.map((e) => (e.id === drag.id ? drag.original : e)),
-          },
-          src,
-        },
-      ]);
-      setRedoStack([]);
+    } else if (drag.mode === "move" || drag.mode === "resize" || drag.mode === "rotate") {
+      // Record one history entry with the pre-drag snapshot so a single
+      // undo reverts the whole gesture.
+      pushDragHistory(drag.before);
     }
     setDrag(null);
   };
@@ -413,6 +667,7 @@ export function GaiaSchemaEditor({
         { ...schema, background: { kind: "image", width: img.naturalWidth, height: img.naturalHeight } },
         source,
       );
+      setView({ scale: 1, tx: 0, ty: 0 });
     };
     img.onerror = () => {
       setImageLoading(false);
@@ -434,6 +689,40 @@ export function GaiaSchemaEditor({
     reader.readAsDataURL(file);
   };
 
+  const applyCrop = () => {
+    if (schema.background.kind !== "image" || !cropDraft) return;
+    const isFull = cropDraft.x <= 0.001 && cropDraft.y <= 0.001 && cropDraft.w >= 0.999 && cropDraft.h >= 0.999;
+    commit(
+      {
+        ...schema,
+        background: {
+          kind: "image",
+          width: schema.background.width,
+          height: schema.background.height,
+          ...(isFull ? {} : { crop: cropDraft }),
+        },
+      },
+      src,
+    );
+    setCropMode(false);
+    setCropDraft(null);
+    setView({ scale: 1, tx: 0, ty: 0 });
+  };
+
+  const resetCrop = () => {
+    if (schema.background.kind !== "image") return;
+    commit(
+      {
+        ...schema,
+        background: { kind: "image", width: schema.background.width, height: schema.background.height },
+      },
+      src,
+    );
+    setCropMode(false);
+    setCropDraft(null);
+    setView({ scale: 1, tx: 0, ty: 0 });
+  };
+
   const handleSave = () => {
     const parsed = gaiaSchemaSchema.safeParse(schema);
     if (!parsed.success || (isImage && !src)) {
@@ -444,42 +733,81 @@ export function GaiaSchemaEditor({
     onOpenChange(false);
   };
 
-  const handleRadius = Math.max(5, width * 0.008);
+  const handleExport = async () => {
+    setExporting(true);
+    const ok = await downloadGaiaSchemaPng(schema, isImage ? src : undefined);
+    setExporting(false);
+    if (!ok) toast({ title: t("gaia.schema.exportFailed"), variant: "destructive" });
+  };
+
+  const handleRadius = Math.max(5, width * 0.008) / view.scale;
   const gridId = React.useId().replace(/[^a-zA-Z0-9]/g, "");
 
   const renderHandles = (element: GaiaSchemaElement) => {
-    const handle = (hx: number, hy: number, name: string) => (
+    const handle = (hx: number, hy: number, name: string, cursor = "nwse-resize") => (
       <circle
         key={name}
-        cx={hx * width}
-        cy={hy * height}
+        cx={hx}
+        cy={hy}
         r={handleRadius}
         fill="#0ea5e9"
         stroke="#ffffff"
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
-        style={{ cursor: "nwse-resize" }}
+        style={{ cursor }}
         onPointerDown={onHandlePointerDown(element, name)}
       />
     );
-    if (element.kind === "zone") return handle(element.x + element.w, element.y + element.h, "se");
+    const rotation = schemaElementRotation(element);
+    const center = gaiaSchemaElementCenter(element);
+    const rotatedPoint = (nx: number, ny: number) => {
+      if (rotation === 0) return { x: nx * width, y: ny * height };
+      return rotateGaiaSchemaPoint(nx * width, ny * height, center.x * width, center.y * height, rotation);
+    };
+    const rotateHandle = () => {
+      const offset = Math.max(18, height * 0.05) / view.scale;
+      const top = rotatedPoint(center.x, center.y - offset / height);
+      return (
+        <g key="rotate">
+          <line
+            x1={center.x * width}
+            y1={center.y * height}
+            x2={top.x}
+            y2={top.y}
+            stroke="#0ea5e9"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+            vectorEffect="non-scaling-stroke"
+          />
+          {handle(top.x, top.y, "rotate", "grab")}
+        </g>
+      );
+    };
+    if (element.kind === "zone") {
+      return handle((element.x + element.w) * width, (element.y + element.h) * height, "se");
+    }
     if (element.kind === "candle") {
+      const midBody = ((element.bodyTop + element.bodyBottom) / 2) * height;
       return (
         <>
-          {handle(element.x, element.bodyTop, "top")}
-          {handle(element.x, element.bodyBottom, "bottom")}
+          {handle(element.x * width, element.bodyTop * height, "top", "ns-resize")}
+          {handle(element.x * width, element.bodyBottom * height, "bottom", "ns-resize")}
+          {handle((element.x + element.w / 2) * width, midBody, "width", "ew-resize")}
         </>
       );
     }
     if (element.kind === "line" || element.kind === "arrow") {
+      const p1 = rotatedPoint(element.x1, element.y1);
+      const p2 = rotatedPoint(element.x2, element.y2);
       return (
         <>
-          {handle(element.x1, element.y1, "p1")}
-          {handle(element.x2, element.y2, "p2")}
+          {handle(p1.x, p1.y, "p1", "move")}
+          {handle(p2.x, p2.y, "p2", "move")}
+          {rotateHandle()}
         </>
       );
     }
-    return null;
+    return rotateHandle();
   };
 
   const toolButton = (value: Tool, icon: typeof Square, labelKey: string) => (
@@ -494,6 +822,128 @@ export function GaiaSchemaEditor({
       {t(labelKey)}
     </Button>
   );
+
+  const cursorButton = (value: CursorMode, icon: typeof Square, labelKey: string) => (
+    <Button
+      key={value}
+      size="sm"
+      variant={cursorMode === value ? "default" : "outline"}
+      onClick={() => setCursorMode(value)}
+      aria-pressed={cursorMode === value}
+      data-testid={`gaia-schema-cursor-${value}`}
+    >
+      {React.createElement(icon, { className: "mr-1.5 h-3.5 w-3.5" })}
+      {t(labelKey)}
+    </Button>
+  );
+
+  const canvasCursor =
+    cursorMode === "hand"
+      ? drag?.mode === "pan"
+        ? "grabbing"
+        : "grab"
+      : cursorMode === "crosshair"
+        ? "crosshair"
+        : cursorMode === "dot"
+          ? "none"
+          : cursorMode === "eraser"
+            ? "pointer"
+            : undefined;
+
+  const cropRect =
+    drag?.mode === "crop"
+      ? {
+          x: Math.min(drag.start[0], drag.current[0]),
+          y: Math.min(drag.start[1], drag.current[1]),
+          w: Math.abs(drag.current[0] - drag.start[0]),
+          h: Math.abs(drag.current[1] - drag.start[1]),
+        }
+      : cropDraft;
+
+  const marqueeRect =
+    drag?.mode === "marquee"
+      ? {
+          x: Math.min(drag.start[0], drag.current[0]),
+          y: Math.min(drag.start[1], drag.current[1]),
+          w: Math.abs(drag.current[0] - drag.start[0]),
+          h: Math.abs(drag.current[1] - drag.start[1]),
+        }
+      : null;
+
+  const layerButtons = (ids: string[]) => {
+    const single = ids.length === 1;
+    return (
+      <>
+        <span className="text-xs font-medium text-muted-foreground">{t("gaia.schema.layers.label")}</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setElements(
+              single
+                ? reorderGaiaSchemaElement(schema.elements, ids[0], "front")
+                : reorderGaiaSchemaElements(schema.elements, new Set(ids), "front"),
+            )
+          }
+        >
+          <BringToFront className="mr-1 h-3.5 w-3.5" />
+          {t("gaia.schema.layers.front")}
+        </Button>
+        {single ? (
+          <>
+            <Button size="sm" variant="outline" onClick={() => setElements(reorderGaiaSchemaElement(schema.elements, ids[0], "up"))}>
+              <ArrowUp className="mr-1 h-3.5 w-3.5" />
+              {t("gaia.schema.layers.up")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setElements(reorderGaiaSchemaElement(schema.elements, ids[0], "down"))}>
+              <ArrowDown className="mr-1 h-3.5 w-3.5" />
+              {t("gaia.schema.layers.down")}
+            </Button>
+          </>
+        ) : null}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setElements(
+              single
+                ? reorderGaiaSchemaElement(schema.elements, ids[0], "back")
+                : reorderGaiaSchemaElements(schema.elements, new Set(ids), "back"),
+            )
+          }
+        >
+          <SendToBack className="mr-1 h-3.5 w-3.5" />
+          {t("gaia.schema.layers.back")}
+        </Button>
+      </>
+    );
+  };
+
+  const rotationButtons = (element: GaiaSchemaElement) => {
+    const rotation = schemaElementRotation(element);
+    const setRotation = (value: number) =>
+      updateElement(element.id, {
+        rotation: value === 0 ? undefined : value,
+      } as Partial<GaiaSchemaElement>);
+    return (
+      <>
+        <span className="text-xs font-medium text-muted-foreground">
+          {t("gaia.schema.rotate.label")} {rotation}°
+        </span>
+        <Button size="sm" variant="outline" onClick={() => setRotation(normalizeAngle(rotation - 15))}>
+          <RotateCcw className="mr-1 h-3.5 w-3.5" />
+          -15°
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setRotation(normalizeAngle(rotation + 15))}>
+          <RotateCw className="mr-1 h-3.5 w-3.5" />
+          +15°
+        </Button>
+        <Button size="sm" variant="ghost" disabled={rotation === 0} onClick={() => setRotation(0)}>
+          {t("gaia.schema.rotate.reset")}
+        </Button>
+      </>
+    );
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -520,16 +970,7 @@ export function GaiaSchemaEditor({
               <Redo2 className="mr-1 h-3.5 w-3.5" />
               {t("gaia.schema.redo")}
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!selectedId}
-              onClick={() => {
-                if (!selectedId) return;
-                setElements(schema.elements.filter((e) => e.id !== selectedId));
-                setSelectedId(null);
-              }}
-            >
+            <Button size="sm" variant="ghost" disabled={selectedIds.length === 0} onClick={deleteSelected}>
               <Trash2 className="mr-1 h-3.5 w-3.5" />
               {t("gaia.schema.deleteElement")}
             </Button>
@@ -539,10 +980,48 @@ export function GaiaSchemaEditor({
               disabled={schema.elements.length === 0}
               onClick={() => {
                 setElements([]);
-                setSelectedId(null);
+                setSelectedIds([]);
               }}
             >
               {t("gaia.schema.clear")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" data-testid="gaia-schema-cursors">
+          <span className="text-xs font-medium text-muted-foreground">{t("gaia.schema.cursorLabel")}</span>
+          {cursorButton("arrow", MousePointer2, "gaia.schema.cursor.arrow")}
+          {cursorButton("hand", Hand, "gaia.schema.cursor.hand")}
+          {cursorButton("crosshair", Crosshair, "gaia.schema.cursor.crosshair")}
+          {cursorButton("dot", CircleDot, "gaia.schema.cursor.dot")}
+          {cursorButton("eraser", Eraser, "gaia.schema.cursor.eraser")}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => zoomBy(0.8)} aria-label={t("gaia.schema.zoomOut")}>
+              <ZoomOut className="h-3.5 w-3.5" />
+            </Button>
+            <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
+              {Math.round(view.scale * 100)}%
+            </span>
+            <Button size="sm" variant="outline" onClick={() => zoomBy(1.25)} aria-label={t("gaia.schema.zoomIn")}>
+              <ZoomIn className="h-3.5 w-3.5" />
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setView({ scale: 1, tx: 0, ty: 0 })}>
+              <Maximize className="mr-1 h-3.5 w-3.5" />
+              {t("gaia.schema.resetView")}
+            </Button>
+            <Button
+              size="sm"
+              variant={snap ? "default" : "outline"}
+              aria-pressed={snap}
+              onClick={() => setSnap((value) => !value)}
+              data-testid="gaia-schema-snap"
+            >
+              <Magnet className="mr-1 h-3.5 w-3.5" />
+              {t("gaia.schema.snap")}
+            </Button>
+            <Button size="sm" variant="outline" disabled={exporting} onClick={() => void handleExport()} data-testid="gaia-schema-export">
+              {exporting ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
+              {t("gaia.schema.exportPng")}
             </Button>
           </div>
         </div>
@@ -595,7 +1074,10 @@ export function GaiaSchemaEditor({
           <Button
             size="sm"
             variant={!isImage ? "default" : "outline"}
-            onClick={() => commit({ ...schema, background: { kind: "blank" } }, undefined)}
+            onClick={() => {
+              commit({ ...schema, background: { kind: "blank" } }, undefined);
+              setView({ scale: 1, tx: 0, ty: 0 });
+            }}
           >
             {t("gaia.schema.blank")}
           </Button>
@@ -628,29 +1110,95 @@ export function GaiaSchemaEditor({
             className="h-8 max-w-xs text-xs"
           />
           {isImage ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => commit({ ...schema, background: { kind: "blank" } }, undefined)}
-            >
-              {t("gaia.schema.removeChart")}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant={cropMode ? "default" : "outline"}
+                onClick={() => {
+                  setCropMode((value) => !value);
+                  setCropDraft(null);
+                  setView({ scale: 1, tx: 0, ty: 0 });
+                }}
+                data-testid="gaia-schema-crop"
+              >
+                <Crop className="mr-1 h-3.5 w-3.5" />
+                {t("gaia.schema.crop.label")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  commit({ ...schema, background: { kind: "blank" } }, undefined);
+                  setView({ scale: 1, tx: 0, ty: 0 });
+                }}
+              >
+                {t("gaia.schema.removeChart")}
+              </Button>
+            </>
           ) : null}
         </div>
 
+        {cropMode ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-2" data-testid="gaia-schema-crop-bar">
+            <span className="text-xs text-muted-foreground">{t("gaia.schema.crop.hint")}</span>
+            <div className="ml-auto flex items-center gap-2">
+              <Button size="sm" disabled={!cropDraft} onClick={applyCrop}>
+                <Check className="mr-1 h-3.5 w-3.5" />
+                {t("gaia.schema.crop.apply")}
+              </Button>
+              <Button size="sm" variant="outline" onClick={resetCrop}>
+                {t("gaia.schema.crop.reset")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setCropMode(false);
+                  setCropDraft(null);
+                }}
+              >
+                {t("gaia.schema.crop.cancel")}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="rounded-lg border bg-muted/20 p-2">
-          <div className="flex min-h-40 items-center justify-center overflow-hidden">
-            <div className="relative inline-block w-full max-w-full">
+          <div
+            ref={viewportRef}
+            className="relative mx-auto w-full overflow-hidden"
+            style={{ aspectRatio: `${width} / ${height}`, maxHeight: "60vh" }}
+          >
+            <div
+              className="relative h-full w-full"
+              style={{
+                transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`,
+                transformOrigin: "0 0",
+              }}
+            >
               {isImage && src ? (
                 <img
                   src={src}
                   alt={caption || t("gaia.blocks.schemaAlt")}
-                  className="block max-h-[60vh] w-full rounded-md object-contain"
+                  className="absolute rounded-md"
+                  style={
+                    cropMode
+                      ? { inset: 0, width: "100%", height: "100%", objectFit: "fill" }
+                      : {
+                          width: `${100 / crop.w}%`,
+                          height: `${100 / crop.h}%`,
+                          left: `${(-crop.x / crop.w) * 100}%`,
+                          top: `${(-crop.y / crop.h) * 100}%`,
+                          maxWidth: "none",
+                        }
+                  }
+                  draggable={false}
                 />
               ) : null}
               <svg
                 viewBox={`0 0 ${width} ${height}`}
-                className={`${isImage && src ? "absolute inset-0 h-full w-full" : "block h-auto w-full max-h-[60vh]"} touch-none`}
+                className="absolute inset-0 h-full w-full touch-none"
+                style={{ cursor: canvasCursor }}
                 role="img"
                 aria-label={t("gaia.schema.canvasLabel")}
                 data-testid="gaia-schema-canvas"
@@ -658,16 +1206,17 @@ export function GaiaSchemaEditor({
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={() => setDrag(null)}
+                onPointerLeave={() => setPointerPos(null)}
               >
-                {!isImage ? (
+                {!isImage || snap ? (
                   <>
                     <defs>
-                      <pattern id={`schema-editor-grid-${gridId}`} width={width / 20} height={height / 12} patternUnits="userSpaceOnUse">
+                      <pattern id={`schema-editor-grid-${gridId}`} width={width / GAIA_SCHEMA_GRID_COLS} height={height / GAIA_SCHEMA_GRID_ROWS} patternUnits="userSpaceOnUse">
                         <path
-                          d={`M ${width / 20} 0 L 0 0 0 ${height / 12}`}
+                          d={`M ${width / GAIA_SCHEMA_GRID_COLS} 0 L 0 0 0 ${height / GAIA_SCHEMA_GRID_ROWS}`}
                           fill="none"
                           stroke="currentColor"
-                          strokeOpacity={0.12}
+                          strokeOpacity={isImage ? 0.08 : 0.12}
                           strokeWidth={1}
                         />
                       </pattern>
@@ -675,26 +1224,92 @@ export function GaiaSchemaEditor({
                     <rect x={0} y={0} width={width} height={height} fill={`url(#schema-editor-grid-${gridId})`} />
                   </>
                 ) : null}
-                {schema.elements.map((element) => (
-                  <SchemaElementShape
-                    key={element.id}
-                    element={element}
-                    width={width}
-                    height={height}
-                    selected={selectedId === element.id}
-                    onPointerDown={tool === "select" ? onElementPointerDown(element) : undefined}
-                  />
-                ))}
-                {draftElement ? (
+                {!cropMode
+                  ? schema.elements.map((element) => (
+                      <SchemaElementShape
+                        key={element.id}
+                        element={element}
+                        width={width}
+                        height={height}
+                        selected={selectedIds.includes(element.id)}
+                        onPointerDown={
+                          tool === "select" || cursorMode === "eraser" ? onElementPointerDown(element) : undefined
+                        }
+                      />
+                    ))
+                  : null}
+                {!cropMode && draftElement ? (
                   <SchemaElementShape element={draftElement} width={width} height={height} />
                 ) : null}
-                {selected ? renderHandles(selected) : null}
+                {!cropMode && selected ? renderHandles(selected) : null}
+                {marqueeRect ? (
+                  <rect
+                    x={marqueeRect.x * width}
+                    y={marqueeRect.y * height}
+                    width={marqueeRect.w * width}
+                    height={marqueeRect.h * height}
+                    fill="#0ea5e9"
+                    fillOpacity={0.12}
+                    stroke="#0ea5e9"
+                    strokeWidth={1}
+                    strokeDasharray="4 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : null}
+                {cropMode && cropRect ? (
+                  <g>
+                    <rect x={0} y={0} width={width} height={cropRect.y * height} fill="#000000" fillOpacity={0.45} />
+                    <rect x={0} y={(cropRect.y + cropRect.h) * height} width={width} height={(1 - cropRect.y - cropRect.h) * height} fill="#000000" fillOpacity={0.45} />
+                    <rect x={0} y={cropRect.y * height} width={cropRect.x * width} height={cropRect.h * height} fill="#000000" fillOpacity={0.45} />
+                    <rect x={(cropRect.x + cropRect.w) * width} y={cropRect.y * height} width={(1 - cropRect.x - cropRect.w) * width} height={cropRect.h * height} fill="#000000" fillOpacity={0.45} />
+                    <rect
+                      x={cropRect.x * width}
+                      y={cropRect.y * height}
+                      width={cropRect.w * width}
+                      height={cropRect.h * height}
+                      fill="none"
+                      stroke="#0ea5e9"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                ) : null}
+                {!cropMode && pointerPos && cursorMode === "crosshair" ? (
+                  <g pointerEvents="none">
+                    <line x1={0} y1={pointerPos[1] * height} x2={width} y2={pointerPos[1] * height} stroke="#0ea5e9" strokeWidth={1} strokeOpacity={0.7} vectorEffect="non-scaling-stroke" />
+                    <line x1={pointerPos[0] * width} y1={0} x2={pointerPos[0] * width} y2={height} stroke="#0ea5e9" strokeWidth={1} strokeOpacity={0.7} vectorEffect="non-scaling-stroke" />
+                    <circle cx={pointerPos[0] * width} cy={pointerPos[1] * height} r={Math.max(3, width * 0.004) / view.scale} fill="none" stroke="#0ea5e9" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                  </g>
+                ) : null}
+                {!cropMode && pointerPos && cursorMode === "dot" ? (
+                  <circle
+                    cx={pointerPos[0] * width}
+                    cy={pointerPos[1] * height}
+                    r={Math.max(2.5, width * 0.003) / view.scale}
+                    fill="#0ea5e9"
+                    stroke="#ffffff"
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ) : null}
               </svg>
             </div>
           </div>
         </div>
 
-        {selected ? (
+        {selectedIds.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-2" data-testid="gaia-schema-properties">
+            <span className="text-xs font-medium">
+              {selectedIds.length} {t("gaia.schema.selected")}
+            </span>
+            {layerButtons(selectedIds)}
+            <Button size="sm" variant="ghost" onClick={deleteSelected}>
+              <Trash2 className="mr-1 h-3.5 w-3.5" />
+              {t("gaia.schema.deleteElement")}
+            </Button>
+          </div>
+        ) : selected ? (
           <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-2" data-testid="gaia-schema-properties">
             {selected.kind === "zone" ? (
               <>
@@ -762,6 +1377,10 @@ export function GaiaSchemaEditor({
                 className="h-8 max-w-56 text-xs"
               />
             ) : null}
+            {selected.kind === "line" || selected.kind === "arrow" || selected.kind === "label" || selected.kind === "text"
+              ? rotationButtons(selected)
+              : null}
+            {layerButtons([selected.id])}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">{t("gaia.schema.emptyHint")}</p>

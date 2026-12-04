@@ -152,6 +152,64 @@ describe("Gaia schema persistence", () => {
     expect(results.find((r) => r.id === created.note.id)).toBeDefined();
   });
 
+  it("round-trips V2 rotation and crop fields", async () => {
+    const created = await createNote(userA.id, {
+      title: "V2 schema",
+      blocks: [
+        schemaBlock(
+          "b1",
+          {
+            background: { kind: "image", width: 1600, height: 900, crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.4 } },
+            elements: [
+              { id: "e1", kind: "line", x1: 0.1, y1: 0.5, x2: 0.9, y2: 0.5, rotation: -30, label: "BSL" },
+              { id: "e2", kind: "label", x: 0.5, y: 0.3, text: "BOS", rotation: 45 },
+              { id: "e3", kind: "candle", x: 0.4, w: 0.04, bodyTop: 0.4, bodyBottom: 0.6, wickTop: 0.35, wickBottom: 0.65, bullish: false },
+            ],
+          },
+          { src: "data:image/png;base64,AAAA", caption: "Cropped chart" },
+        ),
+      ],
+    });
+    const read = await getNote(userA.id, created.note.id);
+    expect(read.note.blocks[0].schema?.background).toMatchObject({
+      kind: "image",
+      crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.4 },
+    });
+    expect(read.note.blocks[0].schema?.elements[0]).toMatchObject({ kind: "line", rotation: -30 });
+    expect(read.note.blocks[0].schema?.elements[1]).toMatchObject({ kind: "label", rotation: 45 });
+    expect(read.note.blocks[0].schema?.elements[2]).toMatchObject({ kind: "candle", w: 0.04 });
+  });
+
+  it("rejects V2 fields outside their bounds at the server boundary", async () => {
+    const created = await createNote(userA.id, {
+      title: "Bad V2 schema",
+      blocks: [{ id: "b1", type: "paragraph", text: "x" }],
+    });
+    await expect(
+      updateNote(userA.id, created.note.id, {
+        blocks: [
+          schemaBlock("b1", {
+            background: { kind: "blank" },
+            elements: [{ id: "e1", kind: "label", x: 0.5, y: 0.5, text: "BOS", rotation: 270 }],
+          }),
+        ],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      updateNote(userA.id, created.note.id, {
+        blocks: [
+          schemaBlock(
+            "b1",
+            { background: { kind: "image", width: 800, height: 600, crop: { x: 0.7, y: 0, w: 0.5, h: 0.5 } }, elements: [] },
+            { src: "data:image/png;base64,AAAA" },
+          ),
+        ],
+      }),
+    ).rejects.toThrow();
+    const read = await getNote(userA.id, created.note.id);
+    expect(read.note.blocks[0].type).toBe("paragraph");
+  });
+
   it("isolates schema notes between users", async () => {
     const created = await createNote(userA.id, {
       title: "Private schema",
