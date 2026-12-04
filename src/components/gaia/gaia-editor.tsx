@@ -76,6 +76,7 @@ import { NotePrintDialog } from "./gaia-print";
 import { GaiaLinkedNotesSection } from "./gaia-linked-notes";
 import { GaiaPatternLibrary } from "./gaia-pattern-library";
 import { getCandlestickPattern, isCandlestickPatternId } from "@/lib/gaia/patterns/catalog";
+import { getGaiaConcept, isGaiaConceptId } from "@/lib/gaia/concepts/catalog";
 import {
   clearLocalGaiaDraft,
   gaiaSaveRetryDelay,
@@ -178,6 +179,7 @@ export function blocksToMarkdown(
         break;
       }
       case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; if (pattern) lines.push(`**${pattern.name}**`, `*${pattern.description}*`, ""); break; }
+      case "concept": { const concept = block.conceptId ? getGaiaConcept(block.conceptId) : null; if (concept) lines.push(`**${concept.name}**`, `*${concept.description}*`, ""); break; }
       case "ref": {
         if (block.ref) {
           const kindLabel = refLabel(block.ref.kind);
@@ -1209,7 +1211,7 @@ export function GaiaEditor({
             onClick={() => setPatternLibraryOpen(true)}
           >
             <CandlestickChart className="size-3.5" aria-hidden="true" />
-            Pattern library
+            Reference library
           </Button>
           <Select
             value={draft.folderId ?? "none"}
@@ -1358,8 +1360,17 @@ export function GaiaEditor({
                 );
               }}
               onDragEnd={() => setDragState({ dragId: null, overId: null, position: null })}
-              onDrop={(id, patternId, position) => {
-                if (patternId && isCandlestickPatternId(patternId)) {
+              onDrop={(id, patternId, position, conceptId) => {
+                if (conceptId && isGaiaConceptId(conceptId)) {
+                  applyDraft((current) => {
+                    const index = current.blocks.findIndex((block) => block.id === id);
+                    const insertionIndex = Math.max(0, index + (position === "below" ? 1 : 0));
+                    const blocks = [...current.blocks];
+                    blocks.splice(insertionIndex, 0, { id: newBlockId(), type: "concept", text: "", conceptId });
+                    return { ...current, blocks };
+                  });
+                }
+                else if (patternId && isCandlestickPatternId(patternId)) {
                   applyDraft((current) => {
                     const index = current.blocks.findIndex((block) => block.id === id);
                     const insertionIndex = Math.max(0, index + (position === "below" ? 1 : 0));
@@ -1380,9 +1391,15 @@ export function GaiaEditor({
             type="button"
             onClick={addBlock}
             onDragOver={(event) => {
-              if (event.dataTransfer.types.includes("application/x-promethe-gaia-pattern")) event.preventDefault();
+              if (event.dataTransfer.types.includes("application/x-promethe-gaia-pattern") || event.dataTransfer.types.includes("application/x-promethe-gaia-concept")) event.preventDefault();
             }}
             onDrop={(event) => {
+              const conceptId = event.dataTransfer.getData("application/x-promethe-gaia-concept");
+              if (isGaiaConceptId(conceptId)) {
+                event.preventDefault();
+                applyDraft((current) => ({ ...current, blocks: [...current.blocks, { id: newBlockId(), type: "concept", text: "", conceptId }] }));
+                return;
+              }
               const patternId = event.dataTransfer.getData("application/x-promethe-gaia-pattern");
               if (!isCandlestickPatternId(patternId)) return;
               event.preventDefault();
@@ -1420,7 +1437,7 @@ export function GaiaEditor({
         />
       ) : null}
 
-      <GaiaPatternLibrary open={patternLibraryOpen} onOpenChange={setPatternLibraryOpen} onInsert={(patternId) => { if (isCandlestickPatternId(patternId)) applyDraft((current) => ({ ...current, blocks: [...current.blocks, { id: newBlockId(), type: "pattern", text: "", patternId }] })); }} />
+      <GaiaPatternLibrary open={patternLibraryOpen} onOpenChange={setPatternLibraryOpen} onInsert={(patternId) => { if (isCandlestickPatternId(patternId)) applyDraft((current) => ({ ...current, blocks: [...current.blocks, { id: newBlockId(), type: "pattern", text: "", patternId }] })); }} onInsertConcept={(conceptId) => { if (isGaiaConceptId(conceptId)) applyDraft((current) => ({ ...current, blocks: [...current.blocks, { id: newBlockId(), type: "concept", text: "", conceptId }] })); }} />
       <RefPickerDialog
         open={refPicker.open}
         onOpenChange={(open) => setRefPicker((prev) => ({ ...prev, open }))}

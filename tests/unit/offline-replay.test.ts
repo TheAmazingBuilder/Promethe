@@ -16,7 +16,7 @@ import {
   type ReplaySender,
   type ReplaySendResult,
 } from "@/lib/offline/replay";
-import { OFFLINE_QUEUE_MAX_ATTEMPTS } from "@/lib/offline/types";
+import { OFFLINE_QUEUE_MAX_ATTEMPTS, type OfflineQueueItem } from "@/lib/offline/types";
 
 const USER = "user-replay-1";
 
@@ -94,6 +94,199 @@ describe("replay order and idempotency", () => {
   });
 });
 
+describe("session isolation and single-flight", () => {
+  it("stops after an account switch and leaves unsent operations pending", async () => {
+    const store = new MemoryStore();
+    const first = await queueTrade(store, "switch-1");
+    const second = await queueTrade(store, "switch-2");
+    let activeUser: string | null = USER;
+    const sent: string[] = [];
+    const sender: ReplaySender = async (item) => {
+      sent.push(item.idempotencyKey);
+      activeUser = "another-user";
+      return { outcome: "sent", serverId: "server-first" };
+    };
+
+    const summary = await replayQueue(store, USER, sender, () => activeUser === USER);
+
+    expect(summary.sent).toBe(1);
+    expect(sent).toEqual(["switch-1"]);
+    expect((await store.getItem(first.id))?.status).toBe("SENT");
+    expect((await store.getItem(second.id))?.status).toBe("PENDING");
+    expect((await store.getItem(second.id))?.attempts).toBe(0);
+  });
+
+  it("restores SENDING to PENDING if the session changes during the claim", async () => {
+    let activeUser: string | null = USER;
+    class SessionSwitchStore extends MemoryStore {
+      override async claimItem(
+        id: string,
+        userId: string,
+        claimedAt: string,
+        staleBefore: string,
+      ): Promise<OfflineQueueItem | null> {
+        const claimed = await super.claimItem(id, userId, claimedAt, staleBefore);
+        if (claimed) activeUser = "another-user";
+        return claimed;
+      }
+    }
+    const store = new SessionSwitchStore();
+    const queued = await queueTrade(store, "switch-before-send");
+    let senderCalls = 0;
+    const summary = await replayQueue(
+      store,
+      USER,
+      async () => {
+        senderCalls += 1;
+        return { outcome: "sent" };
+      },
+      () => activeUser === USER,
+    );
+
+    expect(summary.sent).toBe(0);
+    expect(senderCalls).toBe(0);
+    expect((await store.getItem(queued.id))?.status).toBe("PENDING");
+    expect((await store.getItem(queued.id))?.attempts).toBe(0);
+  });
+
+  it("allows only one active claim for a queue item", async () => {
+    const store = new MemoryStore();
+    const queued = await queueTrade(store, "single-claim");
+    const now = new Date().toISOString();
+    const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+    const firstClaim = await store.claimItem(queued.id, USER, now, staleBefore);
+    const secondClaim = await store.claimItem(queued.id, USER, now, staleBefore);
+
+    expect(firstClaim?.status).toBe("SENDING");
+    expect(firstClaim?.leaseToken).toBeTruthy();
+    expect(secondClaim).toBeNull();
+    expect(await store.finishClaim(queued.id, USER, firstClaim!.leaseToken!, { status: "SENT" })).toBe(true);
+  });
+
+  it("preserves a newer edit enqueued while the previous payload is sending", async () => {
+    const store = new MemoryStore();
+    const queued = await queueTrade(store, "edit-during-send");
+    let releaseSender!: () => void;
+    let senderStarted!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseSender = resolve; });
+    const started = new Promise<void>((resolve) => { senderStarted = resolve; });
+
+    const pass = replayQueue(store, USER, async () => {
+      senderStarted();
+      await gate;
+      return { outcome: "sent", serverId: "server-original" };
+    });
+
+    await started;
+    await enqueueOperation(store, {
+      userId: USER,
+      kind: "TRADE_CREATE",
+      entityKey: "edit-during-send",
+      idempotencyKey: "edit-during-send",
+      payload: { clientMutationId: "edit-during-send", version: 2 },
+    });
+    releaseSender();
+    const summary = await pass;
+
+    const remaining = await store.getItem(queued.id);
+    expect(summary.sent).toBe(0);
+    expect(remaining?.status).toBe("PENDING");
+    expect(remaining?.payload.version).toBe(2);
+    expect(remaining?.leaseToken).toBeNull();
+  });
+
+  it("reclaims an abandoned SENDING operation after its lease expires", async () => {
+    const store = new MemoryStore();
+    const queued = await queueTrade(store, "reclaim-after-crash");
+    await store.putItem({
+      ...queued,
+      status: "SENDING",
+      leaseToken: "dead-tab-lease",
+      updatedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+    });
+    const summary = await replayQueue(store, USER, async () => ({ outcome: "sent", serverId: "recovered" }));
+    expect(summary.sent).toBe(1);
+    expect((await store.getItem(queued.id))?.status).toBe("SENT");
+    expect((await store.getItem(queued.id))?.leaseToken).toBeNull();
+  });
+
+  it("does not reclaim a fresh SENDING lease owned by another tab", async () => {
+    const store = new MemoryStore();
+    const queued = await queueTrade(store, "fresh-lease");
+    await store.putItem({
+      ...queued,
+      status: "SENDING",
+      leaseToken: "active-tab-lease",
+      updatedAt: new Date().toISOString(),
+    });
+    let calls = 0;
+    const summary = await replayQueue(store, USER, async () => {
+      calls += 1;
+      return { outcome: "sent" };
+    });
+    expect(summary.sent).toBe(0);
+    expect(calls).toBe(0);
+    expect((await store.getItem(queued.id))?.leaseToken).toBe("active-tab-lease");
+  });
+
+  it("does not share a replay promise between different users in the same store", async () => {
+    const store = new MemoryStore();
+    await queueTrade(store, "user-one-item");
+    await enqueueOperation(store, {
+      userId: "user-two",
+      kind: "TRADE_CREATE",
+      entityKey: "user-two-item",
+      idempotencyKey: "user-two-item",
+      payload: { clientMutationId: "user-two-item" },
+    });
+
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const sent: string[] = [];
+    const sender: ReplaySender = async (item) => {
+      sent.push(item.userId);
+      if (item.userId === USER) await firstGate;
+      return { outcome: "sent", serverId: item.userId };
+    };
+
+    const firstPass = replayQueue(store, USER, sender);
+    const secondPass = replayQueue(store, "user-two", sender);
+    const secondSummary = await secondPass;
+    releaseFirst();
+    const firstSummary = await firstPass;
+
+    expect(secondSummary.sent).toBe(1);
+    expect(firstSummary.sent).toBe(1);
+    expect(sent).toContain(USER);
+    expect(sent).toContain("user-two");
+  });
+
+  it("does not share a replay promise between different store instances", async () => {
+    const firstStore = new MemoryStore();
+    const secondStore = new MemoryStore();
+    await queueTrade(firstStore, "store-one");
+    await queueTrade(secondStore, "store-two");
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const sent: string[] = [];
+    const sender: ReplaySender = async (item) => {
+      sent.push(item.idempotencyKey);
+      if (item.idempotencyKey === "store-one") await gate;
+      return { outcome: "sent" };
+    };
+
+    const firstPass = replayQueue(firstStore, USER, sender);
+    const secondSummary = await replayQueue(secondStore, USER, sender);
+    releaseFirst();
+    const firstSummary = await firstPass;
+
+    expect(firstSummary.sent).toBe(1);
+    expect(secondSummary.sent).toBe(1);
+    expect(sent.sort()).toEqual(["store-one", "store-two"]);
+  });
+});
+
 describe("failures", () => {
   it("a 422 fails the item and never auto-retries", async () => {
     const store = new MemoryStore();
@@ -133,6 +326,21 @@ describe("failures", () => {
     // Budget spent: no further automatic attempt.
     await replayQueue(store, USER, sender);
     expect(calls).toBe(OFFLINE_QUEUE_MAX_ATTEMPTS);
+  });
+
+  it("treats an aborted request as interrupted work, not a failed operation", async () => {
+    const store = new MemoryStore();
+    const queued = await queueTrade(store, "abort-during-logout");
+    const abortError = Object.assign(new Error("The operation was aborted."), {
+      name: "AbortError",
+    });
+    const summary = await replayQueue(store, USER, async () => {
+      throw abortError;
+    });
+    expect(summary.stoppedOnNetworkError).toBe(true);
+    expect(summary.failed).toBe(0);
+    expect((await store.getItem(queued.id))?.status).toBe("PENDING");
+    expect((await store.getItem(queued.id))?.attempts).toBe(0);
   });
 
   it("a network error stops the pass without burning attempts", async () => {

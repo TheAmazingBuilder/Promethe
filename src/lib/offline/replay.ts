@@ -25,10 +25,10 @@ import {
   discardItem,
   expireStaleItems,
   notifyQueueChange,
-  updateItemStatus,
 } from "./queue";
 import {
   OFFLINE_QUEUE_MAX_ATTEMPTS,
+  OFFLINE_QUEUE_SENDING_LEASE_MS,
   type OfflineConflict,
   type OfflineQueueItem,
 } from "./types";
@@ -84,25 +84,25 @@ function emitNoteSynced(provisionalId: string, serverId: string): void {
 export function isNetworkError(error: unknown): boolean {
   return (
     error instanceof TypeError ||
-    (error instanceof Error && /network|fetch|Failed to fetch/i.test(error.message))
+    (error instanceof Error && (error.name === "AbortError" || /network|fetch|Failed to fetch/i.test(error.message)))
   );
 }
 
 /** The real sender: replays one item against the matching API route. */
-export async function createApiReplaySender(): Promise<ReplaySender> {
+export async function createApiReplaySender(signal?: AbortSignal): Promise<ReplaySender> {
   return async (item: OfflineQueueItem): Promise<ReplaySendResult> => {
     try {
       if (item.kind === "TRADE_CREATE") {
         const res = await apiFetch<{ trade: { id: string } }>(
           "/api/v1/trades",
-          { method: "POST", body: JSON.stringify(item.payload) },
+          { method: "POST", body: JSON.stringify(item.payload), signal },
         );
         return { outcome: "sent", serverId: res.trade.id };
       }
       if (item.kind === "JOURNAL_UPSERT") {
         const res = await apiFetch<{ entry: { id: string } }>(
           "/api/v1/journal",
-          { method: "PUT", body: JSON.stringify(item.payload) },
+          { method: "PUT", body: JSON.stringify(item.payload), signal },
         );
         return { outcome: "sent", serverId: res.entry.id };
       }
@@ -113,6 +113,7 @@ export async function createApiReplaySender(): Promise<ReplaySender> {
         }>("/api/v1/gaia/notes", {
           method: "POST",
           body: JSON.stringify(item.payload),
+          signal,
         });
         return { outcome: "sent", serverId: res.note.id };
       }
@@ -120,7 +121,7 @@ export async function createApiReplaySender(): Promise<ReplaySender> {
       const noteId = item.entityKey;
       const res = await apiFetch<{ note: { id: string; updatedAt: string } }>(
         `/api/v1/gaia/notes/${encodeURIComponent(noteId)}`,
-        { method: "PATCH", body: JSON.stringify(item.payload) },
+        { method: "PATCH", body: JSON.stringify(item.payload), signal },
       );
       return { outcome: "sent", serverId: res.note.id };
     } catch (error) {
@@ -168,28 +169,43 @@ export async function createApiReplaySender(): Promise<ReplaySender> {
   };
 }
 
-let replayInFlight: Promise<ReplaySummary> | null = null;
+const replayFlights = new WeakMap<OfflineStore, Map<string, Promise<ReplaySummary>>>();
 
 /**
- * Replay every due item for a user, oldest first. Concurrent calls share
- * the in-flight pass. Returns a summary of the pass.
+ * Replay due items for one user and one store. Calls for the same pair share
+ * a pass; different users or store instances never block one another.
+ *
+ * shouldContinue is checked at every item boundary and immediately before
+ * the sender starts its request. Returning false pauses the pass without
+ * consuming an attempt or leaving an item in SENDING.
  */
 export function replayQueue(
   store: OfflineStore,
   userId: string,
   sender: ReplaySender,
+  shouldContinue: () => boolean = () => true,
 ): Promise<ReplaySummary> {
-  if (replayInFlight) return replayInFlight;
-  replayInFlight = runReplay(store, userId, sender).finally(() => {
-    replayInFlight = null;
+  let userFlights = replayFlights.get(store);
+  if (!userFlights) {
+    userFlights = new Map();
+    replayFlights.set(store, userFlights);
+  }
+  const existing = userFlights.get(userId);
+  if (existing) return existing;
+
+  const flight = runReplay(store, userId, sender, shouldContinue).finally(() => {
+    if (userFlights?.get(userId) === flight) userFlights.delete(userId);
+    if (userFlights?.size === 0) replayFlights.delete(store);
   });
-  return replayInFlight;
+  userFlights.set(userId, flight);
+  return flight;
 }
 
 async function runReplay(
   store: OfflineStore,
   userId: string,
   sender: ReplaySender,
+  shouldContinue: () => boolean,
 ): Promise<ReplaySummary> {
   const summary: ReplaySummary = {
     sent: 0,
@@ -197,11 +213,14 @@ async function runReplay(
     conflicted: 0,
     stoppedOnNetworkError: false,
   };
+  if (!shouldContinue()) return summary;
   await expireStaleItems(store, userId);
   const items = (await store.listItems(userId))
     .filter(
       (item) =>
         item.status === "PENDING" ||
+        (item.status === "SENDING" &&
+          new Date(item.updatedAt).getTime() <= Date.now() - OFFLINE_QUEUE_SENDING_LEASE_MS) ||
         (item.status === "FAILED" &&
           item.retryable &&
           item.attempts < OFFLINE_QUEUE_MAX_ATTEMPTS),
@@ -209,18 +228,42 @@ async function runReplay(
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   for (const item of items) {
+    if (!shouldContinue()) break;
     // A newer enqueue may have merged this item away mid-pass.
     const current = await store.getItem(item.id);
-    if (!current || (current.status !== "PENDING" && current.status !== "FAILED")) {
+    if (!shouldContinue()) break;
+    if (
+      !current ||
+      current.userId !== userId ||
+      (current.status !== "PENDING" &&
+        current.status !== "FAILED" &&
+        !(current.status === "SENDING" &&
+          new Date(current.updatedAt).getTime() <= Date.now() - OFFLINE_QUEUE_SENDING_LEASE_MS))
+    ) {
       continue;
     }
-    await updateItemStatus(store, item.id, { status: "SENDING" });
+    const claimed = await store.claimItem(
+      item.id,
+      userId,
+      new Date().toISOString(),
+      new Date(Date.now() - OFFLINE_QUEUE_SENDING_LEASE_MS).toISOString(),
+    );
+    if (!claimed?.leaseToken) continue;
+    notifyQueueChange();
+    // The session can change while IndexedDB is being updated. Release only
+    // this tab's claim; a newer edit or another claimant remains untouched.
+    if (!shouldContinue()) {
+      await store.finishClaim(item.id, userId, claimed.leaseToken, { status: "PENDING" });
+      notifyQueueChange();
+      break;
+    }
     let result: ReplaySendResult;
     try {
-      result = await sender(current);
+      result = await sender(claimed);
     } catch (error) {
       if (isNetworkError(error)) {
-        await updateItemStatus(store, item.id, { status: "PENDING" });
+        await store.finishClaim(item.id, userId, claimed.leaseToken, { status: "PENDING" });
+        notifyQueueChange();
         summary.stoppedOnNetworkError = true;
         break;
       }
@@ -229,15 +272,20 @@ async function runReplay(
         message: error instanceof Error ? error.message : "Replay failed.",
       };
     }
-    const attempts = current.attempts + 1;
+    const attempts = claimed.attempts + 1;
     if (result.outcome === "sent") {
-      await updateItemStatus(store, item.id, {
+      const finished = await store.finishClaim(item.id, userId, claimed.leaseToken, {
         status: "SENT",
         attempts,
         serverId: result.serverId ?? null,
         lastError: null,
         conflict: null,
       });
+      // The user may have edited or discarded this item while the request
+      // was in flight. A stale response must not count as a completed sync
+      // or remap a provisional note when its claim no longer owns the row.
+      if (!finished) continue;
+      notifyQueueChange();
       summary.sent += 1;
       if (item.kind === "NOTE_CREATE" && result.serverId) {
         emitNoteSynced(item.entityKey, result.serverId);
@@ -245,24 +293,28 @@ async function runReplay(
     } else if (result.outcome === "conflict") {
       const conflict: OfflineConflict = {
         baseUpdatedAt:
-          result.baseUpdatedAt ?? current.baseUpdatedAt ?? current.updatedAt,
-        serverUpdatedAt: result.serverUpdatedAt ?? current.updatedAt,
+          result.baseUpdatedAt ?? claimed.baseUpdatedAt ?? claimed.updatedAt,
+        serverUpdatedAt: result.serverUpdatedAt ?? claimed.updatedAt,
         serverSnapshot: result.serverSnapshot ?? null,
       };
-      await updateItemStatus(store, item.id, {
+      const finished = await store.finishClaim(item.id, userId, claimed.leaseToken, {
         status: "CONFLICT",
         attempts,
         lastError: result.message ?? "Edited elsewhere.",
         conflict,
       });
+      if (!finished) continue;
+      notifyQueueChange();
       summary.conflicted += 1;
     } else {
-      await updateItemStatus(store, item.id, {
+      const finished = await store.finishClaim(item.id, userId, claimed.leaseToken, {
         status: "FAILED",
         attempts,
         lastError: result.message ?? "Replay failed.",
         retryable: result.retryable ?? true,
       });
+      if (!finished) continue;
+      notifyQueueChange();
       summary.failed += 1;
     }
   }

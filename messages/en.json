@@ -5080,7 +5080,8 @@
       "remove": "Remove",
       "open": "Open",
       "removeRef": "Remove reference",
-      "patternUnavailable": "Pattern unavailable"
+      "patternUnavailable": "Pattern unavailable",
+      "conceptUnavailable": "Concept unavailable"
     },
     "refKinds": {
       "trade": "Trade",

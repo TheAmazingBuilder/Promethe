@@ -100,9 +100,8 @@ async function seedClosedTrade(
   userId: string,
   accountId: string,
   exit: Date,
-  index: number
+  win: boolean
 ) {
-  const win = index % 2 === 0;
   await db.trade.create({
     data: {
       userId,
@@ -183,10 +182,14 @@ beforeAll(async () => {
     },
   });
   accountC2Id = secondAccount.id;
+  // Recent trades (30 days or less) all lose, older trades win. The
+  // computed 30d score then stays deterministically far below the
+  // frozen snapshot score of 88 on any run date, so the not.toBe(88)
+  // assertions below can only fail if the snapshot really leaks.
   for (let i = 0; i < c1ExitDates.length; i++) {
-    await seedClosedTrade(userC.id, accountCId, c1ExitDates[i], i);
+    await seedClosedTrade(userC.id, accountCId, c1ExitDates[i], C1_AGES_DAYS[i] > 30);
   }
-  await seedClosedTrade(userC.id, accountC2Id, daysAgo(3), 100);
+  await seedClosedTrade(userC.id, accountC2Id, daysAgo(3), false);
   await seedSnapshot(userC.id, new Date(Date.UTC(2026, 0, 15)), 40, 8);
   await seedSnapshot(userC.id, new Date(Date.UTC(2026, 0, 28)), 55, 9);
   await seedSnapshot(userC.id, new Date(Date.UTC(2026, 1, 10)), 70, 10);
@@ -196,14 +199,14 @@ beforeAll(async () => {
   const d = await makeUser("adv-period-d@test.local");
   userD = d.user;
   accountDId = d.accountId;
-  await seedClosedTrade(userD.id, accountDId, daysAgo(400), 0);
+  await seedClosedTrade(userD.id, accountDId, daysAgo(400), true);
 
   // User E: 3 recent trades, no snapshot — all-time recompute + persist.
   const e = await makeUser("adv-period-e@test.local");
   userE = e.user;
   accountEId = e.accountId;
   for (let i = 0; i < 3; i++) {
-    await seedClosedTrade(userE.id, accountEId, daysAgo(5 + i * 5), i);
+    await seedClosedTrade(userE.id, accountEId, daysAgo(5 + i * 5), i % 2 === 0);
   }
 });
 

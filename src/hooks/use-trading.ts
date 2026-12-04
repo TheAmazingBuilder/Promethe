@@ -6,6 +6,7 @@
  * silent about Prisma internals. Invalidation targets: ["trades"],
  * ["dashboard"], ["templates"].
  */
+import { useSyncExternalStore } from "react";
 import {
   useMutation,
   useQuery,
@@ -47,12 +48,20 @@ import type {
   TradePatch,
 } from "@/lib/validations/trade";
 import { getBrowserStore, isOfflineQueueSupported } from "@/lib/offline/store";
-import { getOfflineUserId } from "@/lib/offline/session";
+import { getOfflineUserId, onOfflineUserIdChange } from "@/lib/offline/session";
 import { enqueueOperation } from "@/lib/offline/queue";
 import { fetchReferenceWithFallback } from "@/lib/offline/reference-data";
 import { newOfflineId } from "@/lib/offline/types";
 
 // ── Reference data ───────────────────────────────────────────────────────────
+
+function useOfflineIdentity(): string | null {
+  return useSyncExternalStore(
+    (notify) => onOfflineUserIdChange(() => notify()),
+    getOfflineUserId,
+    () => null,
+  );
+}
 
 export interface InstrumentApiDTO {
   id: string;
@@ -74,11 +83,13 @@ export interface InstrumentApiDTO {
 }
 
 export function useInstruments() {
+  const userId = useOfflineIdentity();
   return useQuery({
-    queryKey: ["instruments"],
+    queryKey: ["instruments", userId],
     queryFn: async () =>
       fetchReferenceWithFallback(
         isOfflineQueueSupported() ? getBrowserStore() : null,
+        userId,
         "instruments",
         async () =>
           (await apiFetch<{ instruments: InstrumentApiDTO[] }>("/api/v1/instruments"))
@@ -89,11 +100,13 @@ export function useInstruments() {
 }
 
 export function useAccounts() {
+  const userId = useOfflineIdentity();
   return useQuery({
-    queryKey: ["accounts"],
+    queryKey: ["accounts", userId],
     queryFn: async () =>
       fetchReferenceWithFallback(
         isOfflineQueueSupported() ? getBrowserStore() : null,
+        userId,
         "accounts",
         async () =>
           (await apiFetch<{ accounts: AccountDTO[] }>("/api/v1/accounts")).accounts,
@@ -115,11 +128,13 @@ export function useAccountsHealth() {
 }
 
 export function useStrategies() {
+  const userId = useOfflineIdentity();
   return useQuery({
-    queryKey: ["strategies"],
+    queryKey: ["strategies", userId],
     queryFn: async () =>
       fetchReferenceWithFallback(
         isOfflineQueueSupported() ? getBrowserStore() : null,
+        userId,
         "strategies",
         async () =>
           (await apiFetch<{ strategies: StrategyDTO[] }>("/api/v1/strategies"))
@@ -130,11 +145,13 @@ export function useStrategies() {
 }
 
 export function useTags() {
+  const userId = useOfflineIdentity();
   return useQuery({
-    queryKey: ["tags"],
+    queryKey: ["tags", userId],
     queryFn: async () =>
       fetchReferenceWithFallback(
         isOfflineQueueSupported() ? getBrowserStore() : null,
+        userId,
         "tags",
         async () =>
           (await apiFetch<{ tags: TagDTO[] }>("/api/v1/tags")).tags,
