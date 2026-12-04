@@ -23,6 +23,7 @@ import {
   BringToFront,
   CandlestickChart,
   Check,
+  ChevronDown,
   CircleDot,
   Crop,
   Crosshair,
@@ -57,6 +58,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -86,6 +94,14 @@ import type { GaiaT } from "./gaia-shared";
 
 type Tool = "select" | "candle" | "zone" | "line" | "arrow" | "label" | "text";
 type CursorMode = "arrow" | "hand" | "crosshair" | "dot" | "eraser";
+
+const CURSOR_OPTIONS: { value: CursorMode; icon: typeof Square; labelKey: string }[] = [
+  { value: "arrow", icon: MousePointer2, labelKey: "gaia.schema.cursor.arrow" },
+  { value: "hand", icon: Hand, labelKey: "gaia.schema.cursor.hand" },
+  { value: "crosshair", icon: Crosshair, labelKey: "gaia.schema.cursor.crosshair" },
+  { value: "dot", icon: CircleDot, labelKey: "gaia.schema.cursor.dot" },
+  { value: "eraser", icon: Eraser, labelKey: "gaia.schema.cursor.eraser" },
+];
 
 type Snapshot = { schema: GaiaSchema; src: string | undefined };
 type View = { scale: number; tx: number; ty: number };
@@ -823,19 +839,7 @@ export function GaiaSchemaEditor({
     </Button>
   );
 
-  const cursorButton = (value: CursorMode, icon: typeof Square, labelKey: string) => (
-    <Button
-      key={value}
-      size="sm"
-      variant={cursorMode === value ? "default" : "outline"}
-      onClick={() => setCursorMode(value)}
-      aria-pressed={cursorMode === value}
-      data-testid={`gaia-schema-cursor-${value}`}
-    >
-      {React.createElement(icon, { className: "mr-1.5 h-3.5 w-3.5" })}
-      {t(labelKey)}
-    </Button>
-  );
+  const activeCursor = CURSOR_OPTIONS.find((option) => option.value === cursorMode) ?? CURSOR_OPTIONS[0];
 
   const canvasCursor =
     cursorMode === "hand"
@@ -989,12 +993,37 @@ export function GaiaSchemaEditor({
         </div>
 
         <div className="flex flex-wrap items-center gap-2" data-testid="gaia-schema-cursors">
-          <span className="text-xs font-medium text-muted-foreground">{t("gaia.schema.cursorLabel")}</span>
-          {cursorButton("arrow", MousePointer2, "gaia.schema.cursor.arrow")}
-          {cursorButton("hand", Hand, "gaia.schema.cursor.hand")}
-          {cursorButton("crosshair", Crosshair, "gaia.schema.cursor.crosshair")}
-          {cursorButton("dot", CircleDot, "gaia.schema.cursor.dot")}
-          {cursorButton("eraser", Eraser, "gaia.schema.cursor.eraser")}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={t("gaia.schema.cursorLabel")}
+                data-testid="gaia-schema-cursor-select"
+              >
+                {React.createElement(activeCursor.icon, { className: "mr-1.5 h-3.5 w-3.5" })}
+                {t("gaia.schema.cursorLabel")}
+                <ChevronDown className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              <DropdownMenuRadioGroup
+                value={cursorMode}
+                onValueChange={(value) => setCursorMode(value as CursorMode)}
+              >
+                {CURSOR_OPTIONS.map((option) => (
+                  <DropdownMenuRadioItem
+                    key={option.value}
+                    value={option.value}
+                    data-testid={`gaia-schema-cursor-${option.value}`}
+                  >
+                    {React.createElement(option.icon, { className: "h-3.5 w-3.5" })}
+                    {t(option.labelKey)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="outline" onClick={() => zoomBy(0.8)} aria-label={t("gaia.schema.zoomOut")}>
               <ZoomOut className="h-3.5 w-3.5" />
