@@ -5007,6 +5007,7 @@
         "table": "Structured research grid",
         "divider": "Visual separator",
         "image": "Screenshot or chart image",
+        "schema": "Draw an ICT / SMC schema or mark up a chart",
         "trade": "Reference a real trade",
         "strategy": "Reference a playbook strategy",
         "setup": "Reference a playbook setup",
@@ -5034,7 +5035,8 @@
       "code": "Code",
       "divider": "Divider",
       "image": "Image",
-      "table": "Table"
+      "table": "Table",
+      "schema": "ICT / SMC schema"
     },
     "placeholders": {
       "paragraph": "Write something, press '/' for commands…",
@@ -5081,7 +5083,95 @@
       "open": "Open",
       "removeRef": "Remove reference",
       "patternUnavailable": "Pattern unavailable",
-      "conceptUnavailable": "Concept unavailable"
+      "conceptUnavailable": "Concept unavailable",
+      "schemaUnavailable": "Schema unavailable",
+      "editSchema": "Edit schema",
+      "schemaAlt": "ICT / SMC schema"
+    },
+    "schema": {
+      "title": "ICT / SMC schema",
+      "description": "Draw candles, zones, liquidity lines and labels on a blank grid or on an imported chart screenshot. Markup for study only, no prediction tools.",
+      "tools": {
+        "select": "Select",
+        "candle": "Candle",
+        "zone": "Zone",
+        "line": "Line",
+        "arrow": "Arrow",
+        "label": "Label",
+        "text": "Text"
+      },
+      "zoneTypes": {
+        "fvg": "FVG",
+        "order-block": "Order block",
+        "supply": "Supply",
+        "demand": "Demand",
+        "premium": "Premium",
+        "discount": "Discount",
+        "generic": "Zone"
+      },
+      "background": "Background",
+      "blank": "Blank grid",
+      "chartImage": "Chart image",
+      "uploadChart": "Upload chart",
+      "removeChart": "Remove chart image",
+      "chartUrlPlaceholder": "Paste a chart image URL and press Enter…",
+      "chartUrlLabel": "Chart image URL",
+      "bullish": "Bullish",
+      "bearish": "Bearish",
+      "dashed": "Dashed",
+      "solid": "Solid",
+      "zoneLabelPlaceholder": "Zone label (optional)",
+      "lineLabelPlaceholder": "Line label (optional)",
+      "labelPlaceholder": "Label text, for example BOS",
+      "textPlaceholder": "Text to place on the schema",
+      "deleteElement": "Delete element",
+      "undo": "Undo",
+      "redo": "Redo",
+      "clear": "Clear",
+      "limit": "Schema limit reached (200 elements).",
+      "invalid": "This schema could not be saved. Check the elements and try again.",
+      "imageTooLarge": "Image is too large (2 MB max).",
+      "imageInvalid": "This image could not be loaded.",
+      "captionPlaceholder": "Caption…",
+      "captionLabel": "Schema caption",
+      "save": "Save schema",
+      "cancel": "Cancel",
+      "canvasLabel": "Schema canvas",
+      "emptyHint": "Pick a tool, then drag on the canvas to draw. Labels and text are placed with a click.",
+      "elements": "elements",
+      "cursorLabel": "Cursor",
+      "cursor": {
+        "arrow": "Arrow",
+        "hand": "Hand",
+        "crosshair": "Crosshair",
+        "dot": "Dot",
+        "eraser": "Eraser"
+      },
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "resetView": "Reset view",
+      "snap": "Snap to grid",
+      "layers": {
+        "label": "Layers",
+        "front": "To front",
+        "back": "To back",
+        "up": "Up",
+        "down": "Down"
+      },
+      "rotate": {
+        "label": "Rotation",
+        "reset": "Reset"
+      },
+      "crop": {
+        "label": "Crop",
+        "apply": "Apply crop",
+        "reset": "Full image",
+        "cancel": "Cancel",
+        "hint": "Drag on the image to select the area to keep. Elements stay relative to the cropped view."
+      },
+      "exportPng": "Export PNG",
+      "exportFailed": "The PNG export failed. Try again.",
+      "selected": "selected"
     },
     "refKinds": {
       "trade": "Trade",

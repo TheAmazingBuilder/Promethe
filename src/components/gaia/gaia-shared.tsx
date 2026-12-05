@@ -34,6 +34,13 @@ import {
   isProvisionalNoteId,
   newProvisionalNoteId,
 } from "@/lib/offline/types";
+import type { GaiaSchema } from "@/lib/gaia/schema";
+
+export type {
+  GaiaSchema,
+  GaiaSchemaElement,
+  GaiaSchemaZoneType,
+} from "@/lib/gaia/schema";
 
 // ── Block model (mirrors the backend contract) ─────────────────────────────
 
@@ -53,7 +60,8 @@ export type GaiaBlockType =
   | "image"
   | "ref"
   | "pattern"
-  | "concept";
+  | "concept"
+  | "schema";
 
 export type GaiaCalloutTone = "info" | "tip" | "warn" | "risk";
 
@@ -88,6 +96,7 @@ export interface GaiaBlock {
   ref?: GaiaBlockRef;
   patternId?: string;
   conceptId?: string;
+  schema?: GaiaSchema;
 }
 
 export interface GaiaLessonRef {

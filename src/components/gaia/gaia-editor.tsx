@@ -77,6 +77,7 @@ import { GaiaLinkedNotesSection } from "./gaia-linked-notes";
 import { GaiaPatternLibrary } from "./gaia-pattern-library";
 import { getCandlestickPattern, isCandlestickPatternId } from "@/lib/gaia/patterns/catalog";
 import { getGaiaConcept, isGaiaConceptId } from "@/lib/gaia/concepts/catalog";
+import { describeGaiaSchema, emptyGaiaSchema } from "@/lib/gaia/schema";
 import {
   clearLocalGaiaDraft,
   gaiaSaveRetryDelay,
@@ -180,6 +181,14 @@ export function blocksToMarkdown(
       }
       case "pattern": { const pattern = block.patternId ? getCandlestickPattern(block.patternId) : null; if (pattern) lines.push(`**${pattern.name}**`, `*${pattern.description}*`, ""); break; }
       case "concept": { const concept = block.conceptId ? getGaiaConcept(block.conceptId) : null; if (concept) lines.push(`**${concept.name}**`, `*${concept.description}*`, ""); break; }
+      case "schema": {
+        if (block.schema) {
+          lines.push(`**${t("gaia.blockTypes.schema")}**`, `*${describeGaiaSchema(block.schema)}*`);
+          if (block.caption) lines.push(`*${block.caption}*`);
+          lines.push("");
+        }
+        break;
+      }
       case "ref": {
         if (block.ref) {
           const kindLabel = refLabel(block.ref.kind);
@@ -778,6 +787,8 @@ export function GaiaEditor({
         });
       } else if (item.type === "callout") {
         ops.updateBlock(sourceId, { type: "callout", text: "", tone: "info" });
+      } else if (item.type === "schema") {
+        ops.updateBlock(sourceId, { type: "schema", text: "", schema: emptyGaiaSchema() });
       } else if (item.type === "todo") {
         ops.updateBlock(sourceId, { type: "todo", text: "", checked: false });
       } else {
